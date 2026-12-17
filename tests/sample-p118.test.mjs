@@ -55,7 +55,7 @@ test('cảnh báo thanh biên phải xẻ dọc',()=>{
 test('thư viện cũ nhận mẫu P118 một lần, không ghi đè và không thêm lại khi đã xóa',()=>{
   const {app}=fixture(),store={USER_PRESETS:JSON.stringify([{name:'C85',pW:85,gW:15,maxL:6}])};
   globalThis.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}};app.updatePresetDropdown=()=>{};
-  app.loadPresets();assert.deepEqual(app.userPresets.map(p=>[p.name,p.pW,p.gW]),[['C85',85,15],['P118',118,0]]);
+  app.loadPresets();assert.deepEqual(app.userPresets.map(p=>[p.name,p.pW,p.gW,p.maxL]),[['C85',85,15,7],['P118',118,0,7]]);
   store.USER_PRESETS=JSON.stringify(app.userPresets.slice(0,1));app.loadPresets();assert.equal(app.userPresets.length,1);
 });
 test('chưa chỉnh tỷ lệ ảnh/PDF thì không cho vẽ; chỉnh xong hoặc tắt nền thì vẽ được',()=>{

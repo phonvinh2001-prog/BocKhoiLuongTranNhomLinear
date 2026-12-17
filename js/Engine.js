@@ -46,7 +46,14 @@ import {orderPlan,orderRows,orderCutRows,ROD_KERF} from './OrderPlan.js';
 import {bandIntervals,netArea,ringArea,openingsError,regionIntervals} from './PlanGeometry.js';
 import { validateProject } from './ProjectData.js';
 // Tấm P118 rải khít: khổ 118 mm, khe 0.
-const P118_PRESET = { name: "P118", pW: 118, gW: 0, maxL: 6.0, color: "#EAD7B7" };
+const P118_PRESET = { name: "P118", pW: 118, gW: 0, maxL: 7.0, color: "#EAD7B7" };
+
+// The factory cuts to order, usually up to 7 m. Built-in products still at the old 6 m are raised once.
+const BUILTIN = { P118: [118, 0], C85: [85, 15], G200: [200, 20] };
+const untouched = (p) => !p.rules && p.maxL === 6 && BUILTIN[p.name]?.[0] === p.pW && BUILTIN[p.name][1] === p.gW;
+const raiseBuiltin = (presets) => presets.map((p) => (untouched(p) ? { ...p, maxL: 7 } : p));
+// Work saved before 21.1 has no supply setting, or the untouched 21.0 one (merged 3.5-6 m blanks).
+const beforeCutToLength = (inputs) => !!inputs && (!inputs.cfg_supply || (inputs.cfg_supply === "MERGE" && Number(inputs.cfg_supplyMin) === 3.5 && Number(inputs.cfg_supplyMax) === 6));
 
 export default class Engine {
   constructor() {
@@ -305,14 +312,22 @@ export default class Engine {
     if (!presets) {
       // Khởi tạo danh sách mặc định
       presets = [
-        { name: "C85", pW: 85, gW: 15, maxL: 6.0, color: "#E3F2FD" },
+        { name: "C85", pW: 85, gW: 15, maxL: 7.0, color: "#E3F2FD" },
         { name: "U-Baffle", pW: 200, gW: 50, maxL: 4.0, color: "#FFF3E0" },
-        { name: "G200", pW: 200, gW: 20, maxL: 6.0, color: "#F3E5F5" },
+        { name: "G200", pW: 200, gW: 20, maxL: 7.0, color: "#F3E5F5" },
         { ...P118_PRESET },
       ];
       saveToStorage("USER_PRESETS", presets);
       saveToStorage("PRESET_P118_ADDED", true);
-    } else if (!loadFromStorage("PRESET_P118_ADDED")) {
+    } else {
+      // Nhà máy cắt theo yêu cầu, thường tối đa 7 m: nâng một lần các mẫu có sẵn còn nguyên mức 6 m.
+      if (!loadFromStorage("PRESET_MAX7")) {
+        presets = raiseBuiltin(presets);
+        saveToStorage("USER_PRESETS", presets);
+      }
+    }
+    saveToStorage("PRESET_MAX7", true);
+    if (!loadFromStorage("PRESET_P118_ADDED")) {
       // Thêm một lần cho thư viện đã có; người dùng xóa thì không thêm lại.
       if (!presets.some((p) => /^P118\b/i.test(p.name))) {
         presets = [...presets, { ...P118_PRESET }];
@@ -345,7 +360,7 @@ export default class Engine {
       document.getElementById("cfg_gW").value = this.currentPreset.gW;
       document.getElementById("cfg_maxL").value = this.currentPreset.maxL;
       const r=this.currentPreset.rules;if(r)for(const [id,key] of [['cfg_carrierL','carrierStockMm'],['cfg_rodStock','rodStockMm'],['cfg_cX','carrierStepMm'],['cfg_tY','hangerStepMm']])document.getElementById(id).value=String(r[key]/1000);
-      const supply=document.getElementById('cfg_supply');if(supply)supply.value=r?.panelSupply?'RULES':'MERGE';
+      const supply=document.getElementById('cfg_supply');if(supply)supply.value=r?.panelSupply?'RULES':'EXACT';
       this.calculate();
       this.autoSave();
       // Có thể thêm màu sắc nếu cần
@@ -1368,7 +1383,7 @@ export default class Engine {
 
   // How aluminium bars are ordered: merged blanks, cut to the installed length, or one fixed length.
   panelSupply() {
-    const base={...DEFAULT_SUPPLY,...(this.currentPreset?.rules?.panelSupply||{})},mode=document.getElementById('cfg_supply')?.value||'RULES',mm=(id,d)=>{const v=this.getInputValue(id,0.3,12,d/1000);return Math.round(v*1000);};
+    const base={...DEFAULT_SUPPLY,...(this.currentPreset?.rules?.panelSupply||{})},own=!!this.currentPreset?.rules?.panelSupply,chosen=document.getElementById('cfg_supply')?.value,mode=chosen==='RULES'&&!own?'EXACT':chosen,mm=(id,d)=>{const v=this.getInputValue(id,0.3,12,d/1000);return Math.round(v*1000);};
     if(mode==='EXACT')return {...base,stockMode:'exact'};
     if(mode==='FIXED')return {...base,stockMode:'fixed',fixedLength:mm('cfg_supplyFixed',base.fixedLength)};
     if(mode==='MERGE'){const max=mm('cfg_supplyMax',base.maxLength);return {...base,stockMode:'custom',maxLength:max,minLength:Math.min(max,mm('cfg_supplyMin',base.minLength))};}
@@ -1465,7 +1480,10 @@ export default class Engine {
     this.state.cadData=data.cad||null;
     this.state.inputMode=data.inputMode||'FREE';
     for(const [k,v] of Object.entries(data.inputs||{})){const el=document.getElementById(k);if(el&&/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(k))el.value=v;}
-    if(!data.inputs?.cfg_supply){const el=document.getElementById('cfg_supply');if(el)el.value='RULES';}
+    if(beforeCutToLength(data.inputs)){
+      const put=(id,v)=>{const x=document.getElementById(id);if(x)x.value=v;},i=data.inputs;put('cfg_supply',data.productRules?.panelSupply?'RULES':'EXACT');put('cfg_supplyMin','1');put('cfg_supplyMax','7');
+      if(untouched({name:data.presetName,pW:Number(i.cfg_pW),gW:Number(i.cfg_gW),maxL:Number(i.cfg_maxL),rules:data.productRules}))put('cfg_maxL','7');
+    }
     this.state.jointConfig=structuredClone(data.jointConfig||{pattern:data.inputs?.cfg_joint_pattern||'DEFAULT',patternShift:Number(data.inputs?.cfg_joint_shift||50)/100});
     this.state.manualJointsMap=structuredClone(data.manualJointsMap||{});
     this.currentPreset={id:data.presetId||null,name:data.presetName||'Tùy chỉnh',color:data.presetColor||'#E3F2FD',rules:data.productRules||null};
@@ -1900,7 +1918,7 @@ export default class Engine {
 
     // 2. Restore Presets
     if (Array.isArray(data.presets)) {
-      this.userPresets = data.presets;
+      this.userPresets = beforeCutToLength(data.currentWork?.inputs) ? raiseBuiltin(data.presets) : data.presets;
       // Update User Presets in LocalStorage explicitly to sync legacy logic
       saveToStorage("USER_PRESETS", this.userPresets);
       this.updatePresetDropdown();
@@ -2020,8 +2038,7 @@ export default class Engine {
 
         // Load presets if available
         if (Array.isArray(data.presets)) {
-          this.userPresets = data.presets;
-          this.userPresets = data.presets;
+          this.userPresets = beforeCutToLength(data.currentWork?.inputs) ? raiseBuiltin(data.presets) : data.presets;
           saveToStorage("USER_PRESETS", this.userPresets);
           this.updatePresetDropdown();
         }

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [21.1.0] - 2026-12-18
+
+### Changed
+
+- Mặc định đặt thanh nhôm đúng chiều dài lắp, tối đa 7 m; nhắc xác nhận xe chở khi dài hơn.
+
 ## [21.0.0] - 2026-12-18
 
 ### Added

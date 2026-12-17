@@ -4,6 +4,8 @@ import {DEFAULT_SUPPLY} from './ProductRules.js';
 // Threaded rod is adjusted on its nuts, so a saw cut does not cost a whole extra bar:
 // three 1 m rods come from a 3 m bar.
 export const ROD_KERF=0;
+// Longest bar normally produced and carried; longer ones need a suitable truck.
+export const USUAL_MAX=7000;
 export function supplyFor(metrics){return metrics.supply||metrics.productRules?.panelSupply||DEFAULT_SUPPLY;}
 const unpack=list=>{const out=[];for(const [l,n] of Object.entries(list))for(let i=0;i<n;i++)out.push(Number(l));return out;};
 const pattern=b=>{const c=new Map();for(const x of [...b].sort((a,b)=>b-a))c.set(x,(c.get(x)||0)+1);return [...c].map(([l,n])=>n>1?`${l} × ${n}`:String(l)).join(' + ');};
@@ -33,6 +35,7 @@ export function orderPlan(zones){
     const spare=reserveBars(bought,g.pct),used=list.reduce((a,b)=>a+b,0),total=bought.reduce((n,l)=>n+l.length*l.quantity,0),waste=100*(1-used/total);
     for(const l of bought.sort((a,b)=>b.length-a.length)){const reserve=spare.get(l.length)||0;lines.push({label:g.label,sku:g.sku,finish:g.extra.finish||'',length:l.length,net:l.quantity,reserve,quantity:l.quantity+reserve,unit:g.unit,meters:l.length*(l.quantity+reserve)/1000,area:g.kind==='panel'?l.length*(l.quantity+reserve)*g.extra.width/1e6:null,draft:!!g.draft});}
     for(const p of patterns(bars))cuts.push({label:g.label,sku:g.sku,finish:g.extra.finish||'',...p});
+    if(g.kind==='panel'){const long=bought.filter(l=>l.length>USUAL_MAX);if(long.length)warnings.add(`${g.label}: ${long.reduce((n,l)=>n+l.quantity,0)} thanh dài hơn 7 m (dài nhất ${Math.max(...long.map(l=>l.length))} mm); xác nhận xe chở với nhà máy trước khi đặt`);}
     if(g.kind==='panel'&&waste>8)warnings.add(`${g.label}: phôi đặt dư ${waste.toFixed(1)}% so với chiều dài lắp; xem lại chiều dài phôi nhỏ nhất/lớn nhất hoặc chọn "Cắt đúng chiều dài lắp"`);
   }
   return {lines,cuts,warnings:[...warnings]};

@@ -24,6 +24,13 @@ test('cắt đúng chiều dài lắp: phiếu bằng bảng kê, không dư',()
   const m=room(P118_ROOM,{cfg_supply:'EXACT'}),p=orderPlan([{name:'A',metrics:m}]);assert.deepEqual(p.lines.filter(l=>l.label==='Thanh P118').map(l=>[l.length,l.quantity]),[[2895,22],[2670,1],[1325,22]]);
   assert.equal(p.lines.reduce((n,l)=>n+(l.area||0),0).toFixed(3),'11.270');
 });
+test('thanh trên 7 m đặt được nhưng phải nhắc xác nhận xe; 7 m trở xuống thì không',()=>{
+  const at=(len,max)=>orderPlan([{name:'A',metrics:room(rect(0,0,3,len),{cfg_supply:'EXACT',cfg_maxL:max,cfg_dir:'90'})}]);
+  const long=at(8.2,'9');assert.equal(line(long,'Thanh P118').length,8200);assert.ok(long.warnings.some(w=>w.includes('dài hơn 7 m')));
+  const usual=at(7,'7');assert.equal(line(usual,'Thanh P118').length,7000);assert.ok(!usual.warnings.some(w=>w.includes('7 m')));
+  const f=fixture({points:rect(0,0,3,8.2),inputs:{cfg_pW:'118',cfg_gW:'0',cfg_supply:'EXACT',cfg_maxL:'7'}});f.app.currentPreset={name:'P118',color:'#fff'};f.app.state.jointConfig={pattern:'BALANCED',patternShift:.5};f.app.calculate();const split=orderPlan([{name:'A',metrics:f.app.calculateBOQData()}]);assert.deepEqual(split.lines.filter(l=>l.label==='Thanh P118').map(l=>[l.length,l.quantity]),[[4100,52]]);
+});
+test('chọn "Theo bộ mã" khi sản phẩm chưa có bộ mã thì đặt đúng dài lắp',()=>{const p=orderPlan([{name:'A',metrics:room(rect(0,0,3,3),{cfg_supply:'RULES'})}]);assert.equal(line(p,'Thanh P118').length,3000);});
 test('phôi không ghép được thì cảnh báo dư, không im lặng',()=>{const p=orderPlan([{name:'A',metrics:room(rect(0,0,4,3.1))}]);assert.ok(p.warnings.some(w=>w.includes('phôi đặt dư')));});
 test('dài ty sơ bộ và thiếu dài ty đều hiện trên phiếu',()=>{
   const d=orderPlan([{name:'A',metrics:room(rect(0,0,4,3),{cfg_rodStatus:'DRAFT'})}]);assert.match(orderRows(d).find(r=>r[0]==='Ty ren').at(-1),/SƠ BỘ/);
