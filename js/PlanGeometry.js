@@ -27,6 +27,25 @@ export function openingIntervals(h,val,vertical){if(h.type!=='circle')return rin
 export function regionIntervals(points,openings,val,vertical,purpose='PANEL'){
   let out=ringIntervals(points,val,vertical);for(const h of openings||[]){if(purpose==='STRUCTURE'&&h.scope==='PANEL')continue;for(const cut of openingIntervals(h,val,vertical)){out=out.flatMap(s=>{if(cut.end<=s.start+EPS||cut.start>=s.end-EPS)return [s];const pieces=[];if(cut.start>s.start+EPS)pieces.push({start:s.start,end:cut.start});if(cut.end<s.end-EPS)pieces.push({start:cut.end,end:s.end});return pieces;});}}return out;
 }
+// Ceiling covered by a bar lying between two edges [from,to]: the bar must reach the
+// farthest boundary anywhere across its width, not only on its centre line.
+// Between two events every boundary is monotonic, so both ends of a slab give its extremes.
+export const SLIVER=0.001;
+export function bandIntervals(points,openings,from,to,vertical,purpose='PANEL'){
+  const axis=p=>vertical?p.x:p.y,used=(openings||[]).filter(h=>purpose!=='STRUCTURE'||h.scope!=='PANEL');
+  const raw=[...points.map(axis),...used.flatMap(h=>h.type==='circle'?[axis(h.center)-h.radius,axis(h.center),axis(h.center)+h.radius]:h.points.map(axis))];
+  const cuts=[from,...raw.filter(x=>x>from+1e-7&&x<to-1e-7),to].sort((a,b)=>a-b).filter((x,i,a)=>!i||x-a[i-1]>1e-7);
+  // A step that only touches the first/last millimetre is trimmed on site, not a longer bar.
+  while(cuts.length>2&&cuts[1]-cuts[0]<SLIVER-1e-9)cuts.shift();
+  while(cuts.length>2&&cuts.at(-1)-cuts.at(-2)<SLIVER-1e-9)cuts.pop();
+  const out=[];
+  for(let i=1;i<cuts.length;i++){const a=cuts[i-1],b=cuts[i],d=(b-a)*1e-7,A=regionIntervals(points,openings,a+d,vertical,purpose),B=regionIntervals(points,openings,b-d,vertical,purpose);
+    if(A.length===B.length)A.forEach((s,k)=>out.push({start:Math.min(s.start,B[k].start),end:Math.max(s.end,B[k].end)}));else out.push(...A,...B);}
+  out.sort((p,q)=>p.start-q.start);const merged=[];
+  for(const s of out){const last=merged.at(-1);if(last&&s.start<=last.end+EPS)last.end=Math.max(last.end,s.end);else merged.push({...s});}
+  const clean=x=>{const r=Math.round(x*1e6)/1e6;return Math.abs(r-x)<2e-7?r:x;};
+  return merged.map(s=>({start:clean(s.start),end:clean(s.end)}));
+}
 export const pointInRegion=(p,points,holes=[])=>pointLocation(p,points)>=0&&!holes.some(h=>openingLocation(p,h)>=0);
 // Between vertex/extremum/intersection X events, the vertical ordering of every
 // boundary is unchanged. Test the interior of each slab, including exact circle arcs.

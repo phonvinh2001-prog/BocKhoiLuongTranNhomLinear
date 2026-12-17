@@ -85,6 +85,9 @@ export default class PlanController{
     }finally{this.persisting=false;}
   }
   start(tool){
+    // A traced region keeps the scale it was drawn at, so drawing waits until the scale is known.
+    const drawing=['PL','REC','CIRCLE','HPL','HREC','HC','HOLE'].includes(tool);
+    if(drawing&&this.cad.input?.needsCalibration?.())return this.cad.message('Ảnh/PDF chưa chỉnh tỷ lệ: gõ CAL, chọn 2 điểm rồi nhập chiều dài thực. Hoặc tắt "Hiện bản vẽ nền" để vẽ theo số đo.',true);
     if(!this.prepareTool(tool))return;
     this.base=this.snapshot();this.newRegion=['PL','REC'].includes(tool);this.interaction='SELECT';this.circleRadiusPreview=null;
     if(['PL','REC'].includes(tool)){

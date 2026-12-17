@@ -1,5 +1,9 @@
 # ALU-MASTER STUDIO
 
+## QS20 — bảng kê theo từng chiều dài
+
+Xem [quy tắc và mặt bằng kiểm tra P118](docs/QS20.md).
+
 ## QS19.1 — bản nghiệm thu
 
 v19.1 sửa thông tin mẫu trực tiếp trong form, cập nhật đúng mẫu, giữ mẫu khác và gộp JSON; xem [hướng dẫn sửa mẫu](docs/EDIT-PRESET-v19.1.md).
