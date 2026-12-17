@@ -50,7 +50,7 @@ test('dài ty sơ bộ được đánh dấu, xác nhận thì hết',()=>{
   const ok=withV({cfg_rodStatus:'CONFIRMED'}).app,n=ok.calculateBOQData();assert.ok(!n.warnings.some(w=>w.includes('SƠ BỘ')));assert.equal(ok.boqRows(n,'P').find(r=>r[1]==='Ty ren')[7],'EXACT');
 });
 test('cảnh báo thanh biên phải xẻ dọc',()=>{
-  const m=fixture({points:rect(0,0,3.02,3),inputs:{cfg_pW:'50',cfg_gW:'100'}}).app.calculateBOQData();assert.ok(m.warnings.some(w=>w.includes('còn khoảng 35 mm')),m.warnings.join('|'));
+  const m=fixture({points:rect(0,0,3.02,3),inputs:{cfg_pW:'118',cfg_gW:'0'}}).app.calculateBOQData();assert.ok(m.warnings.some(w=>w.includes('phải xẻ dọc còn khoảng')),m.warnings.join('|'));
 });
 test('thư viện cũ nhận mẫu P118 một lần, không ghi đè và không thêm lại khi đã xóa',()=>{
   const {app}=fixture(),store={USER_PRESETS:JSON.stringify([{name:'C85',pW:85,gW:15,maxL:6}])};

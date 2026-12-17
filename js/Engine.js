@@ -42,6 +42,7 @@ import { JointSolver } from "./JointSolver.js";
 
 import { distribute, splitRun, packCuts, structureForRuns, csvText, escapeHTML } from './QuantityRules.js';
 import { xlsxBytes, layoutDXF } from './ExportFormats.js';
+import {orderPlan,orderRows,orderCutRows,ROD_KERF} from './OrderPlan.js';
 import {bandIntervals,netArea,ringArea,openingsError,regionIntervals} from './PlanGeometry.js';
 import { validateProject } from './ProjectData.js';
 // Tấm P118 rải khít: khổ 118 mm, khe 0.
@@ -110,7 +111,7 @@ export default class Engine {
     this.jointSolver = new JointSolver();
     // Default Joint Config
     this.state.jointConfig = {
-      pattern: "DEFAULT", // DEFAULT, GRID, BRICK, RANDOM
+      pattern: "BALANCED", // BALANCED, DEFAULT, BRICK, RANDOM
       patternShift: 0.5,
     };
     // Initialize in PRESET mode (this will hide CMD bar)
@@ -344,6 +345,7 @@ export default class Engine {
       document.getElementById("cfg_gW").value = this.currentPreset.gW;
       document.getElementById("cfg_maxL").value = this.currentPreset.maxL;
       const r=this.currentPreset.rules;if(r)for(const [id,key] of [['cfg_carrierL','carrierStockMm'],['cfg_rodStock','rodStockMm'],['cfg_cX','carrierStepMm'],['cfg_tY','hangerStepMm']])document.getElementById(id).value=String(r[key]/1000);
+      const supply=document.getElementById('cfg_supply');if(supply)supply.value=r?.panelSupply?'RULES':'MERGE';
       this.calculate();
       this.autoSave();
       // Có thể thêm màu sắc nếu cần
@@ -1044,7 +1046,8 @@ export default class Engine {
     const cX=this.getInputValue('cfg_cX',0.5,5,1),tY=this.getInputValue('cfg_tY',0.5,5,1),stock=this.getInputValue('cfg_carrierL',1,12,3);
     const vertical=!isPanelVert;
     const initial=this.getLinearDistribution(vertical?minX:minY,vertical?maxX:maxY,cX).flatMap(pos=>this.rayCast(pos,vertical,'STRUCTURE').map(seg=>({pos,...seg})));
-    const all=[...initial,...supplementalRuns(this.state.points,this.state.openings||[],vertical,initial)];
+    const extra=supplementalRuns(this.state.points,this.state.openings||[],vertical,initial),all=[...initial,...extra];
+    if(extra.short.length)this.state.warnings.push(`Có ${extra.short.length} khấc/cột hẹp dưới 300 mm chưa có xương sát mép: kiểm tra đầu thanh tại đó`);
     const merged=[];for(const r of all.sort((a,b)=>a.pos-b.pos||a.start-b.start)){const prev=merged.at(-1);if(prev&&Math.abs(prev.pos-r.pos)<1e-8&&r.start<=prev.end+1e-8)prev.end=Math.max(prev.end,r.end);else merged.push({...r});}
     for(const {pos,...seg} of merged) {
         const len=seg.end-seg.start;if(len<=1e-8)continue;
@@ -1343,23 +1346,33 @@ export default class Engine {
     const edgeLengths=type=>this.state.edges.filter(e=>e.type===type).map(e=>Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y));
     const trim=type=>{const stock=(this.currentPreset?.rules?.[type==='WALL_V'?'wallStockMm':type==='SHADOW'?'shadowStockMm':'fasciaStockMm']||3000)/1000,a=edgeLengths(type),n=a.reduce((s,l)=>s+l,0),plan=packCuts(a.flatMap(l=>splitRun(l,stock)),stock);return {totalLen:n.toFixed(3),stock,plan,bars:Math.ceil(plan.count*waste),segments:a};};
     const hangers=norm?Math.ceil(structureArea/(this.getInputValue('cfg_cX',0.5,5,1)*this.getInputValue('cfg_tY',0.5,5,1))):this.state.hangers.length;
-    const length=this.getRodLength();const rodPlan=length===null||length>rodStock?null:packCuts(Array(hangers).fill(length),rodStock,0.005);
+    const length=this.getRodLength();const rodPlan=length===null||length>rodStock?null:packCuts(Array(hangers).fill(length),rodStock,ROD_KERF);
     const carrierPlan=packCuts(carrierSegments.flatMap(l=>splitRun(l,stock)),stock);
     const warnings=[...new Set(this.state.warnings||[])];if(length!==null&&length>rodStock)warnings.push('Ty lắp dài hơn cây ty; cần quy cách được duyệt, không tự nối');if(length===null)warnings.push('Thiếu cao độ neo/trần cùng mốc hoặc chiều dài ty lắp hợp lệ');
     if(this.state.strips.some(s=>s.pieces.some(p=>p.status==='BAD')))warnings.push('Có đoạn dưới chiều dài cắt tối thiểu; cần kiểm tra');
     if(this.state.openings?.length)warnings.push('Có lỗ kỹ thuật: đã trừ theo phạm vi từng lỗ; xương/ty gia cường và viền cong quanh lỗ cần cấu tạo riêng');
-    let purchase=null;try{if(!norm)purchase=panelPurchase(this.state.strips,this.currentPreset?.rules?.panelSupply||DEFAULT_SUPPLY,(waste-1)*100);}catch(e){warnings.push('Không lập được phôi tấm: '+e.message);}
+    const supply=this.panelSupply(),lengths={};for(const s of this.state.strips)for(const p of s.pieces){const mm=Math.ceil(p.len*1000-1e-7);lengths[mm]=(lengths[mm]||0)+1;}
+    let purchase=null;try{if(!norm)purchase=panelPurchase(this.state.strips,supply,(waste-1)*100);}catch(e){warnings.push('Không lập được phôi tấm: '+e.message);}
     const ripped=this.rippedEdgeWidth(pW);if(!norm&&ripped!==null)warnings.push(`Thanh biên phải xẻ dọc còn khoảng ${Math.round(ripped*1000)} mm (bản rộng ${Math.round(pW*1000)} mm); hệ thanh không xẻ được cần chỉnh lại khe/biên`);
     const rodDraft=document.getElementById('cfg_rodStatus')?.value==='DRAFT';if(rodDraft&&length!==null)warnings.push(`Dài ty ${Math.round(length*1000)} mm là SƠ BỘ; cần hỏi khách xác nhận trước khi đặt hàng`);
     const rules=this.currentPreset?.rules;if(!rules?.approved)warnings.push('Bộ sản phẩm chưa được duyệt; phụ kiện và cấp phôi cần xác nhận');
     if(this.state.points.some((p,i)=>{const q=this.state.points[(i+1)%this.state.points.length];return Math.abs(p.x-q.x)>1e-8&&Math.abs(p.y-q.y)>1e-8;}))warnings.push('Biên xiên: chiều dài thanh lấy theo mép dài nhất; đầu thanh cần cắt xiên theo thực tế');
     if(rules&&!rules.accessories.length)warnings.push('Chưa khai báo định mức phụ kiện trong bộ sản phẩm');
     if(norm)warnings.push('Định mức chỉ tham khảo; chi tiết thanh và nối lấy từ bố trí thực tế');
-    return {schemaVersion:1,mode,reservePct:(waste-1)*100,productRules:rules||null,presetName:this.currentPreset?.name||'Tùy chỉnh',color:this.currentPreset?.color||'#E3F2FD',totalArea:ceilingArea.toFixed(3),ceilingArea,grossArea,openingArea:grossArea-ceilingArea,structureArea,openingDetails:(this.state.openings||[]).map(h=>({id:h.id,name:h.name,scope:h.scope,area:h.type==='circle'?Math.PI*h.radius*h.radius:ringArea(h.points)})),panelFaceArea:installedPanelArea(this.state.points,this.state.openings||[],this.state.strips,this.getInputValue('cfg_wGap',0,500,0)/1000),panelWidth:pW*1000,warnings,complete:!warnings.length,
+    return {schemaVersion:1,finish:(document.getElementById('cfg_finish')?.value||'').trim(),mode,reservePct:(waste-1)*100,productRules:rules||null,presetName:this.currentPreset?.name||'Tùy chỉnh',color:this.currentPreset?.color||'#E3F2FD',totalArea:ceilingArea.toFixed(3),ceilingArea,grossArea,openingArea:grossArea-ceilingArea,structureArea,openingDetails:(this.state.openings||[]).map(h=>({id:h.id,name:h.name,scope:h.scope,area:h.type==='circle'?Math.PI*h.radius*h.radius:ringArea(h.points)})),panelFaceArea:installedPanelArea(this.state.points,this.state.openings||[],this.state.strips,this.getInputValue('cfg_wGap',0,500,0)/1000),panelWidth:pW*1000,warnings,complete:!warnings.length,
       carriers:{segments:norm?[]:carrierSegments,netCouplers:this.state.carrierJoints.length,totalLen:carrierLen.toFixed(3),bars:Math.ceil((norm?Math.ceil(carrierLen/stock):carrierPlan.count)*waste),couplers:Math.ceil(this.state.carriers.reduce((n,c)=>n+splitRun(c.len,stock).length-1,0)*waste),stock,plan:norm?null:carrierPlan},
       trims:trim('WALL_V'),shadowTrims:trim('SHADOW'),fascia:trim('FASCIA'),
       hangers:{draft:rodDraft,total:hangers,sets:Math.ceil(hangers*waste),tyRenBars:rodPlan?Math.ceil(rodPlan.count*waste):null,installedLength:length,stock:rodStock,plan:rodPlan,details:{tyRenMeters:length===null?null:(hangers*length).toFixed(3),noDan:Math.ceil(hangers*waste),ecuLongDen:Math.ceil(hangers*2*waste),mocTreoXuong:Math.ceil(hangers*waste)}},
-      panels:{groups:norm?{}:panelGroups,totalLen:panelLen.toFixed(3),orderArea:panelLen*pW,purchase},accessories:{netSplicer:splices,splicer:Math.ceil(splices*waste)}};
+      supply,panels:{lengths:norm?{}:lengths,groups:norm?{}:panelGroups,totalLen:panelLen.toFixed(3),orderArea:panelLen*pW,purchase},accessories:{netSplicer:splices,splicer:Math.ceil(splices*waste)}};
+  }
+
+  // How aluminium bars are ordered: merged blanks, cut to the installed length, or one fixed length.
+  panelSupply() {
+    const base={...DEFAULT_SUPPLY,...(this.currentPreset?.rules?.panelSupply||{})},mode=document.getElementById('cfg_supply')?.value||'RULES',mm=(id,d)=>{const v=this.getInputValue(id,0.3,12,d/1000);return Math.round(v*1000);};
+    if(mode==='EXACT')return {...base,stockMode:'exact'};
+    if(mode==='FIXED')return {...base,stockMode:'fixed',fixedLength:mm('cfg_supplyFixed',base.fixedLength)};
+    if(mode==='MERGE'){const max=mm('cfg_supplyMax',base.maxLength);return {...base,stockMode:'custom',maxLength:max,minLength:Math.min(max,mm('cfg_supplyMin',base.minLength))};}
+    return base;
   }
 
   // Remaining width of the outer bars when the layout is wider than the room; null if none is ripped.
@@ -1382,8 +1395,8 @@ export default class Engine {
   showBOQ() {
     if(!this.state.strips.length)return this.showFeedback('Chưa có vùng trần để tính','error');
     this.calculate();const m=this.calculateBOQData();
-    const rows=this.boqRows(m,document.getElementById('projectName')?.value||'Phòng hiện tại');
-    document.getElementById('boqContent').innerHTML='<p>Phương pháp: '+escapeHTML(m.mode)+' · Diện tích vùng: '+m.totalArea+' m² · Mặt nhôm: '+m.panelFaceArea.toFixed(3)+' m²</p>'+m.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<table class="qs-table">'+rows.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
+    const {order,install}=this.reportRows();
+    document.getElementById('boqContent').innerHTML='<p>Diện tích vùng: '+m.totalArea+' m² · Mặt nhôm: '+m.panelFaceArea.toFixed(3)+' m²</p>'+m.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<h3>Phiếu đặt hàng</h3>'+'<table class="qs-table">'+order.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>'+'<h3>Bảng kê lắp đặt</h3>'+'<table class="qs-table">'+install.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
     document.getElementById('boqModal').classList.remove('hidden');
   }
 
@@ -1420,7 +1433,7 @@ export default class Engine {
   }
 
   showProjectBOQ() {
-    const rows=this.projectRows();document.getElementById('boqContent').innerHTML='<p>Chi tiết dự án — lượng mua tính riêng từng phòng, không gộp cắt giữa phòng.</p><table class="qs-table">'+rows.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';document.getElementById('boqModal').classList.remove('hidden');
+    const {plan,order,install}=this.reportRows(true);document.getElementById('boqContent').innerHTML='<p>Phiếu đặt hàng đã gộp cắt chung cả dự án.</p>'+plan.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<table class="qs-table">'+order.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>'+'<h3>Bảng kê lắp đặt</h3>'+'<table class="qs-table">'+install.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';document.getElementById('boqModal').classList.remove('hidden');
   }
 
   projectRows() {
@@ -1429,15 +1442,17 @@ export default class Engine {
     return rows.length?rows:[['Chưa có phòng đã lưu']];
   }
 
-  exportCSV() {
-    if(!this.state.strips.length)return this.showFeedback('Chưa có kết quả','error');
-    this.calculate();const m=this.calculateBOQData();this.downloadFile('QS_'+m.mode+'.csv',csvText(this.boqRows(m,document.getElementById('projectName')?.value||'Phòng hiện tại')),'text/csv;charset=utf-8');
+  // Order first, then what is installed where. Per-room purchase rows are left out: the order already pools them.
+  reportRows(project=false) {
+    const name=document.getElementById('projectName')?.value||'Phòng hiện tại',install=project?this.projectRows():this.boqRows(this.calculateBOQData(),name),plan=this.currentOrder(project);
+    return {plan,order:orderRows(plan),install:install.filter((r,i)=>!i||!['Mua','Cây mua'].includes(r[2]))};
   }
-
-  exportProjectCSV() {
-    if(!this.state.projectZones.length)return this.showFeedback('Chưa có phòng đã lưu','error');
-    this.downloadFile('QS_DuAn.csv',csvText(this.projectRows()),'text/csv;charset=utf-8');
+  exportCSV(project=false) {
+    if(project?!this.state.projectZones.length:!this.state.strips.length)return this.showFeedback(project?'Chưa có phòng đã lưu':'Chưa có kết quả','error');
+    if(!project)this.calculate();const {plan,order,install}=this.reportRows(project),mode=document.getElementById('cfg_calcMode')?.value||'EXACT';
+    this.downloadFile(project?'QS_DuAn.csv':'QS_'+mode+'.csv',csvText([['PHIẾU ĐẶT HÀNG'],...order,[],...plan.warnings.map(w=>['KIỂM TRA: '+w]),[],['BẢNG KÊ LẮP ĐẶT'],...install]),'text/csv;charset=utf-8');
   }
+  exportProjectCSV() {this.exportCSV(true);}
 
   captureState() {
     const inputs={};document.querySelectorAll('input[id],select[id]').forEach(el=>{if(/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(el.id))inputs[el.id]=el.value;});
@@ -1450,6 +1465,7 @@ export default class Engine {
     this.state.cadData=data.cad||null;
     this.state.inputMode=data.inputMode||'FREE';
     for(const [k,v] of Object.entries(data.inputs||{})){const el=document.getElementById(k);if(el&&/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(k))el.value=v;}
+    if(!data.inputs?.cfg_supply){const el=document.getElementById('cfg_supply');if(el)el.value='RULES';}
     this.state.jointConfig=structuredClone(data.jointConfig||{pattern:data.inputs?.cfg_joint_pattern||'DEFAULT',patternShift:Number(data.inputs?.cfg_joint_shift||50)/100});
     this.state.manualJointsMap=structuredClone(data.manualJointsMap||{});
     this.currentPreset={id:data.presetId||null,name:data.presetName||'Tùy chỉnh',color:data.presetColor||'#E3F2FD',rules:data.productRules||null};
@@ -2366,13 +2382,20 @@ export default class Engine {
   }
 
   exportWorkbook(project=false) {
-    let rows=[],cuts=[];
-    const add=(m,name)=>{const r=this.boqRows(m,name),c=this.cutRows(m,name);rows.push(...(rows.length?r.slice(1):r));cuts.push(...(cuts.length?c.slice(1):c));};
+    let rows=[];
+    const add=(m,name)=>{const r=this.boqRows(m,name);rows.push(...(rows.length?r.slice(1):r));};
     if(project){for(const z of this.state.projectZones){if(z.stats?.accessories?.schemaVersion!==1||!currentResult(z))return this.showFeedback('Có phòng phiên bản cũ: mở và tính lại trước','error');add(z.stats.accessories,z.name);}}
     else {this.calculate();add(this.calculateBOQData(),document.getElementById('projectName')?.value||'Phòng hiện tại');}
     if(!rows.length)return this.showFeedback('Chưa có kết quả','error');
-    const summary=this.purchaseSummary(rows);
-    this.downloadFile(project?'QS_DuAn.xlsx':'QS_Phong.xlsx',xlsxBytes([{name:'Chi tiet vung',rows},{name:'Tong hop mua',rows:summary},{name:'Cat cay net',rows:cuts},{name:'Ghi chu',rows:[['Nội dung'],['Cắt cây net chưa gồm cây dự phòng. Bảng mua đã áp hao hụt dự phòng.'],['Phạm vi tái dùng dư: trong từng phòng; chưa gộp cắt giữa phòng.'],['Phiên bản 18 — dữ liệu preset cần đối chiếu catalogue trước đặt hàng.']]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const plan=this.currentOrder(project),names=project?this.state.projectZones.map(z=>z.name):[document.getElementById('projectName')?.value||'Phòng hiện tại'];
+    this.downloadFile(project?'QS_DuAn.xlsx':'QS_Phong.xlsx',xlsxBytes([{name:'Phieu dat hang',rows:orderRows(plan)},{name:'Cat cay',rows:orderCutRows(plan)},{name:'Bang ke lap dat',rows:rows.filter((r,i)=>!i||!['Mua','Cây mua'].includes(r[2]))},{name:'Ghi chu',rows:[['Nội dung'],['Phạm vi: '+names.join(', ')],['Số lượng đặt đã gộp cắt chung '+(project?'cả dự án':'trong vùng')+'. Dự phòng tính một lần trên tổng chiều dài, mua bằng cây dài nhất.'],['Bảng cắt cây chưa gồm cây dự phòng. Ty ren không trừ mạch cắt.'],...plan.warnings.map(w=>['KIỂM TRA: '+w]),['Phiên bản '+CALCULATION_VERSION]]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  }
+
+  // Order for the open room or the whole project, always from freshly calculated results.
+  currentOrder(project=false) {
+    if(!project)return orderPlan([{name:document.getElementById('projectName')?.value||'Vùng đang xem',metrics:this.calculateBOQData()}]);
+    const stale=this.state.projectZones.filter(z=>z.stats?.accessories?.schemaVersion!==1||!currentResult(z));const plan=orderPlan(this.state.projectZones.filter(z=>!stale.includes(z)).map(z=>({name:z.name,metrics:z.stats.accessories})));
+    for(const z of stale)plan.warnings.unshift(`${z.name}: kết quả cũ, mở và tính lại; phiếu CHƯA gồm vùng này`);return plan;
   }
 
   purchaseSummary(rows) {

@@ -76,7 +76,7 @@ export class JointSolver {
     let pieces = [];
 
     // Thuật toán: Chia cân bằng (Cắt 2 đầu, giữ nguyên các tấm giữa)
-    if (pattern === "BALANCED") {
+    if (pattern === "BALANCED" && len / maxL - Math.floor(len / maxL + 1e-9) > 1e-9) {
       let numFull = Math.max(0, Math.floor(len / maxL) - 1);
       let endPiece = (len - numFull * maxL) / 2;
       pieces.push(endPiece);

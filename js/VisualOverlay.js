@@ -124,7 +124,7 @@ export default class VisualOverlay {
     // [THI CÔNG] Chỉ hiển thị dimensions quan trọng nhất (để không rối)
     // [VỊ TRÍ] Text hiển thị ở tâm của từng cạnh tường
     // [TỐI ƯU] Smart font scaling - font size tự động adjust theo zoom level
-    const fontSize = Math.max(0.1, 0.15 / Math.sqrt(state.scale / 50));
+    const fontSize = 11 / state.scale;
     ctx.font = `bold ${fontSize}px Arial`;
 
     state.edges.forEach((e) => {
@@ -136,14 +136,15 @@ export default class VisualOverlay {
       ); // Chiều dài cạnh
 
       // Chỉ hiển thị cho cạnh đủ dài (> 0.5m)
-      if (len > 0.5) {
+      if (len * state.scale > 34) {
         // [VẼ NỀN MỜ] Để dễ đọc
         ctx.fillStyle = "rgba(255,255,255,0.8)";
-        ctx.fillRect(mx - 0.3, my - 0.08, 0.6, 0.16);
+        const label = String(Math.round(len * 10000) / 10), half = (label.length * 3.6 + 4) / state.scale;
+        ctx.fillRect(mx - half, my - 8 / state.scale, half * 2, 16 / state.scale);
 
         // [VẼ TEXT] IBM Blue cho professional look
         ctx.fillStyle = "#0F62FE";
-        ctx.fillText(len.toFixed(2) + "m", mx, my);
+        ctx.fillText(label, mx, my);
       }
     });
 

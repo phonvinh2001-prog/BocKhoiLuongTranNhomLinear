@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [21.0.0] - 2026-12-18
+
+### Added
+
+- Nhận biên phòng, hướng tấm và tỷ lệ từ ảnh, PDF, DXF; sửa cạnh bằng kéo hoặc gõ chiều dài. Xem docs/QS21.md.
+- Kéo thả, dán ảnh, dán tọa độ; bắt điểm vào nét ảnh/PDF; thao tác chạm trên điện thoại.
+- Phiếu đặt hàng gộp cắt cả dự án, có màu và cách đặt thanh nhôm.
+
+### Changed
+
+- Quy tắc dự phòng, mạch cắt ty ren, khấc cột hẹp, thanh biên có khe và chia thanh dài.
+
 ## [20.0.0] - 2026-12-18
 
 ### Fixed

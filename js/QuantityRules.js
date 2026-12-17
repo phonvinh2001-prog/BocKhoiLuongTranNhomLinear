@@ -53,3 +53,10 @@ export function csvText(rows) {
   return '\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n');
 }
 export const escapeHTML = x => String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// Reserve is taken once on the total length and bought in the longest bar of the order,
+// which can replace any shorter one. Rounding up every length separately over-orders.
+export function reserveBars(lines,percent){
+  if(!(percent>0)||!lines.length)return new Map();const total=lines.reduce((n,l)=>n+l.length*l.quantity,0),longest=Math.max(...lines.map(l=>l.length));
+  return new Map([[longest,Math.ceil(total*percent/100/longest-1e-9)]]);
+}

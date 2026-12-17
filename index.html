@@ -7,7 +7,7 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ALU-MASTER · Không gian QS v20.0</title>
+    <title>ALU-MASTER · Không gian QS v21.0</title>
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/workspace.css" />
     <link rel="stylesheet" href="css/cad.css" />
@@ -285,6 +285,11 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
             <label>Giới hạn VC (m)</label>
             <input type="number" id="cfg_maxTrans" value="12.0" step="0.5" />
           </div>
+          <div class="row"><label for="cfg_finish">Màu / hoàn thiện</label><input type="text" id="cfg_finish" value="" placeholder="VD: vân gỗ" maxlength="60"></div>
+          <div class="row"><label for="cfg_supply">Cách đặt thanh nhôm</label><select id="cfg_supply"><option value="MERGE" selected>Gộp phôi dài</option><option value="EXACT">Đúng dài lắp</option><option value="FIXED">Cây cố định</option><option value="RULES">Theo bộ mã</option></select></div>
+          <div class="row"><label for="cfg_supplyMin">Phôi ngắn nhất (m)</label><input type="number" id="cfg_supplyMin" value="3.5"></div>
+          <div class="row"><label for="cfg_supplyMax">Phôi dài nhất (m)</label><input type="number" id="cfg_supplyMax" value="6"></div>
+          <div class="row"><label for="cfg_supplyFixed">Cây cố định (m)</label><input type="number" id="cfg_supplyFixed" value="6"></div>
           <div class="row">
             <label>Min Cắt (Vụn)</label>
             <input type="number" id="cfg_minCut" value="200" class="text-red" />
@@ -344,7 +349,7 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
 
         <div class="group">
           <div class="group-title">Cao độ và cây ty ren</div>
-          <div class="row"><label for="cfg_rodMode">Cách tính ty</label><select id="cfg_rodMode"><option value="DIRECT" selected>Nhập chiều dài lắp (m)</option><option value="ELEVATION">Từ cao độ cùng mốc</option></select></div>
+          <div class="row"><label for="cfg_rodMode">Cách tính ty</label><select id="cfg_rodMode"><option value="DIRECT" selected>Nhập chiều dài</option><option value="ELEVATION">Theo cao độ</option></select></div>
           <div class="row">
             <label>Ty lắp trực tiếp (m)</label>
             <input
@@ -356,7 +361,7 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
               title="Chiều dài trung bình của ty treo"
             />
           </div>
-          <div class="row"><label for="cfg_rodStatus">Dài ty</label><select id="cfg_rodStatus"><option value="DRAFT" selected>Sơ bộ, chờ hỏi khách</option><option value="CONFIRMED">Khách đã xác nhận</option></select></div>
+          <div class="row"><label for="cfg_rodStatus">Trạng thái dài ty</label><select id="cfg_rodStatus"><option value="DRAFT" selected>Sơ bộ</option><option value="CONFIRMED">Đã xác nhận</option></select></div>
           <div class="row"><label for="cfg_anchorZ">Cao độ neo (mm)</label><input id="cfg_anchorZ" type="number" placeholder="Ví dụ 3900"></div>
           <div class="row"><label for="cfg_ceilingZ">Cao độ trần (mm)</label><input id="cfg_ceilingZ" type="number" placeholder="Ví dụ 3000"></div>
           <div class="row"><label for="cfg_rodAdjust">Bù cấu tạo ty (mm)</label><input id="cfg_rodAdjust" type="number" value="0"></div>
@@ -370,8 +375,8 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           <div class="row">
             <label>Kiểu nối</label>
             <select id="cfg_joint_pattern" onchange="app.updateJointConfig()">
-              <option value="DEFAULT">Mặc định (Dồn cuối)</option>
-              <option value="BALANCED">Chia cân đối (Balanced)</option>
+              <option value="BALANCED" selected>Chia cân đối hai đầu</option>
+              <option value="DEFAULT">Dồn đoạn lẻ về cuối</option>
 
               <option value="BRICK">So le (Brick)</option>
               <option value="RANDOM">Ngẫu nhiên</option>

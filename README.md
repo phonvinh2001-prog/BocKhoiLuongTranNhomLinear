@@ -1,5 +1,9 @@
 # ALU-MASTER STUDIO
 
+## QS21 — nhận biên tự động, phiếu đặt hàng gộp
+
+Thả ảnh/PDF/DXF vào khung vẽ, bấm giữa phòng, Enter. Xem [cách dùng, quy tắc đặt hàng và giới hạn](docs/QS21.md).
+
 ## QS20 — bảng kê theo từng chiều dài
 
 Xem [quy tắc và mặt bằng kiểm tra P118](docs/QS20.md).

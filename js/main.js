@@ -5,6 +5,7 @@ import ProductLibraryUI from './ProductLibraryUI.js';
 import Engine from "./Engine.js";
 import VisualOverlay from "./VisualOverlay.js";
 import WorkspaceUI from "./WorkspaceUI.js";
+import OutlineController from './OutlineController.js';
 import PlanController from './PlanController.js';
 import CadController from "./CadController.js";
 
@@ -45,6 +46,7 @@ if (app) {
     window.workspaceUI = new WorkspaceUI(app);
     app.cad = new CadController(app, window.workspaceUI);
     app.plan = new PlanController(app.cad);
+    app.outline = new OutlineController(app.plan);
     app.productLibraryUI=new ProductLibraryUI(app);
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";
