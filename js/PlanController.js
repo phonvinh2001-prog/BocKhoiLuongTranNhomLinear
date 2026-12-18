@@ -53,11 +53,11 @@ export default class PlanController{
     a.cont.onmousedown=e=>{
       if(e.target===a.cvs&&e.button===0){
         a.cvs.focus?.({preventScroll:true});
-        if(this.moving){try{this.movePoint(this.movePick(e));}catch(err){c.message(err.message,true);}return;}
+        if(this.moving){try{const q=this.movePick(e);this.movePoint(q);}catch(err){c.message(err.message,true);}return;}
         if(!c.session.tool&&!this.draft&&a.state.mode!=='DRAW'&&!a.state.isJointEditing&&this.interaction==='SELECT'){this.pickRegion(a.getMouse(e),e.shiftKey);return;}
       }down(e);
     };
-    a.cont.onmousemove=e=>{if(a.state.isDrag){move(e);return;}if(this.moving&&this.moving.base&&e.target===a.cvs){this.moving.target=this.movePick(e);c.cursor=this.moving.target;c.syncControls?.();a.draw();return;}move(e);if(e.target===a.cvs&&c.session.tool==='CIRCLE'&&c.session.picks.length){this.circleRadiusPreview=distance(c.session.picks[0],c.cursor);const field=document.getElementById('plan_circle_radius');if(document.activeElement!==field)field.value=String(Math.round(this.circleRadiusPreview*1000000)/1000);a.draw();}c.syncControls?.();};
+    a.cont.onmousemove=e=>{if(a.state.isDrag){move(e);return;}if(this.moving&&e.target===a.cvs){const q=this.movePick(e);c.snap=q;c.cursor=q;c.pointerInside=true;c.acquire?.(q);if(this.moving.base)this.moving.target=q;c.syncControls?.();a.draw();return;}move(e);if(e.target===a.cvs&&c.session.tool==='CIRCLE'&&c.session.picks.length){this.circleRadiusPreview=distance(c.session.picks[0],c.cursor);const field=document.getElementById('plan_circle_radius');if(document.activeElement!==field)field.value=String(Math.round(this.circleRadiusPreview*1000000)/1000);a.draw();}c.syncControls?.();};
     const background=c.drawBackground.bind(c);c.drawBackground=ctx=>{background(ctx);this.drawOtherRegions(ctx);};
     const overlay=c.drawOverlay.bind(c);c.drawOverlay=ctx=>{overlay(ctx);this.drawOpenings(ctx);this.drawSelection(ctx);};
     const fit=c.fitPoints.bind(c);c.fitPoints=()=>[...fit(),...a.state.projectZones.flatMap(z=>z.savedState.points)];
@@ -202,36 +202,50 @@ export default class PlanController{
     if(!this.select(index))return;if(multiple)this.selectedIds=ids;
     this.pickCycle={point:{...p},hits,cursor};this.refresh();this.app.draw();this.cad.message(`SELECT: ${this.app.state.projectZones[index].name}${hits.length>1?` · ${cursor+1}/${hits.length} vùng tại đây, click lặp để đổi`:''} · M di chuyển`);
   }
-  startMove(){
+  startMove(copy=false){
     if(!this.prepareTool('MOVE'))return;
     this.commit();const ids=[...this.selectedIds].filter(id=>this.app.state.projectZones.some(z=>z.id===id));
     if(!ids.length)throw Error('SELECT chọn vùng trước, rồi M/MOVE để di chuyển');
     this.moving={ids,base:null,target:null,before:this.snapshot(),regions:this.app.state.projectZones.filter(z=>ids.includes(z.id)).map(z=>({id:z.id,work:structuredClone(z.savedState)}))};
-    this.interaction='MOVE';this.ui.setResultsCollapsed?.(true);this.cad.message(`MOVE ${ids.length} vùng: chọn điểm gốc hoặc nhập x,y`);this.refresh();this.app.draw();
+    this.moving.copy=copy;this.interaction='MOVE';this.ui.setResultsCollapsed?.(true);this.cad.message(`${copy?'COPY':'MOVE'} ${ids.length} vùng: chọn điểm gốc hoặc nhập x,y`);this.refresh();this.app.draw();
   }
   movePick(e){
-    const m=this.moving,include=z=>!m.base||!m.ids.includes(z.id),refs=this.app.state.projectZones.filter(include).flatMap(z=>[z.savedState.points,...(z.savedState.openings||[]).filter(h=>h.type==='polygon').map(h=>h.points)]).flatMap(p=>segmentsOf(p));
+    const m=this.moving,include=z=>m.copy||!m.base||!m.ids.includes(z.id),refs=this.app.state.projectZones.filter(include).flatMap(z=>[z.savedState.points,...(z.savedState.openings||[]).filter(h=>h.type==='polygon').map(h=>h.points)]).flatMap(p=>segmentsOf(p));
     const circles=[...this.cad.input.getCircles(),...this.app.state.projectZones.filter(include).flatMap(z=>[...(z.savedState.openings||[]).filter(h=>h.type==='circle'),...(z.savedState.cad?.circles||[])])];
-    return snapPoint(this.app.getMouse(e),[...this.cad.input.getSegments(),...refs],{scale:this.app.state.scale,enabled:this.cad.options.snap,base:m.base,circles,ortho:this.cad.options.ortho||e.shiftKey,grid:this.cad.options.grid?this.cad.options.gridStep:0,types:this.cad.options.types});
+    const raw=this.app.getMouse(e),scale=this.app.state.scale,ortho=this.cad.options.ortho||e.shiftKey;if(e.target===this.app.cvs)this.cad.lastMouse=e;
+    const reach=9/scale+(ortho&&m.base?Math.min(Math.abs(raw.x-m.base.x),Math.abs(raw.y-m.base.y)):0);
+    const s=snapPoint(raw,[...(this.cad.input.nearSegments?this.cad.input.nearSegments(raw,reach):this.cad.input.getSegments()),...refs],{scale,enabled:this.cad.options.snap,base:m.base,circles,ortho,grid:this.cad.options.grid?this.cad.options.gridStep:0,types:this.cad.options.types,cycle:this.cad.snapCycle||0});
+    return this.cad.track?this.cad.track(raw,s,m.base,{ortho}):s;
   }
   movePreview(){const m=this.moving;if(!m?.base||!m.target)return [];return m.regions.map(r=>({id:r.id,work:translateRegion(r.work,m.target.x-m.base.x,m.target.y-m.base.y)}));}
   moveError(candidates){
-    const others=this.app.state.projectZones.filter(z=>!this.moving.ids.includes(z.id));
+    const others=this.app.state.projectZones.filter(z=>this.moving.copy||!this.moving.ids.includes(z.id));
     for(let i=0;i<candidates.length;i++){const r=candidates[i],err=polygonError(r.work.points)||openingsError(r.work.points,r.work.openings);if(err)return err;
       const collision=overlappingRegion(r.work,[...others,...candidates.slice(i+1).map(c=>({id:c.id,name:'vùng khác trong nhóm',savedState:c.work}))]);if(collision)return 'Vị trí mới chồng '+collision.name+'; chọn điểm đích khác hoặc Esc hủy';}
     return null;
   }
   movePoint(p){
     const m=this.moving;if(!m)return;
-    if(!m.base){m.base={x:p.x,y:p.y};this.cad.cursor={...p};this.cad.message('MOVE: chọn điểm đích hoặc nhập @dx,dy (mm). F8 khóa hướng; Esc hủy.');this.cad.syncControls?.();this.app.draw();return;}
+    if(!m.base){m.base={x:p.x,y:p.y};this.cad.cursor={...p};this.cad.message(`${m.copy?'COPY':'MOVE'}: chọn điểm đích hoặc nhập @dx,dy (mm). F8 khóa hướng; Esc hủy.`);this.cad.syncControls?.();this.app.draw();return;}
     m.target={x:p.x,y:p.y};const candidates=this.movePreview(),error=this.moveError(candidates);if(error){this.app.draw();throw Error(error);}
-    if(distance(m.base,m.target)<1e-8){this.moving=null;this.interaction='SELECT';this.cad.message('MOVE: không thay đổi vị trí');this.refresh();this.app.draw();return;}
+    if(distance(m.base,m.target)<1e-8){this.moving=null;this.interaction='SELECT';this.cad.message(m.copy?'COPY: bản chép trùng vị trí gốc, đã bỏ':'MOVE: không thay đổi vị trí');this.refresh();this.app.draw();return;}
+    if(m.copy)return this.placeCopies(m,candidates);
     const view={panX:this.app.state.panX,panY:this.app.state.panY,scale:this.app.state.scale},active=this.app.state.activeZoneId;
     try{
       for(const c of candidates)this.app.state.projectZones.find(z=>z.id===c.id).savedState=c.work;
       for(const c of candidates){this.app.restoreState(c.work);this.commit({calculate:false,force:true});}
       const current=this.app.state.projectZones.find(z=>z.id===active)||this.app.state.projectZones.find(z=>z.id===m.ids[0]);if(current)this.app.restoreState(current.savedState);
       this.selectedIds=new Set(m.ids);this.moving=null;this.interaction='SELECT';this.app.state.snapLine=null;Object.assign(this.app.state,view);this.remember(m.before);this.refresh();this.ui.refresh();this.app.draw();this.app.autoSave();this.cad.message(`Đã di chuyển ${candidates.length} vùng cùng lỗ, DIM và điểm nối; giữ nguyên ID/quy cách`);
+    }catch(e){this.restore(m.before);throw e;}
+  }
+  // COPY: each copy becomes a new region with the same product settings, calculated on its own.
+  placeCopies(m,candidates){
+    const view={panX:this.app.state.panX,panY:this.app.state.panY,scale:this.app.state.scale},ids=[];
+    try{
+      for(const c of candidates){const source=this.app.state.projectZones.find(z=>z.id===c.id),work=structuredClone(c.work);work.zoneId='copy:'+crypto.randomUUID();work.zoneName=(source?.name||'Vùng')+' (chép)';
+        this.app.restoreState(work);this.app.state.activeZoneId=null;this.app.state.editingIndex=null;document.getElementById('projectName').value=work.zoneName;
+        if(!this.commit({create:true,force:true}))throw Error('Không tạo được bản chép');ids.push(this.app.state.activeZoneId);}
+      this.selectedIds=new Set(ids);this.moving=null;this.interaction='SELECT';Object.assign(this.app.state,view);this.remember(m.before);this.refresh();this.ui.refresh();this.app.draw();this.app.autoSave();this.cad.message(`Đã chép ${ids.length} vùng; mỗi bản chép tính khối lượng riêng`);
     }catch(e){this.restore(m.before);throw e;}
   }
   refreshSelection(){

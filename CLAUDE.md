@@ -40,6 +40,7 @@ Thêm file kiểm tra mới thì khai báo ở cả `package.json` và `.github/
 | `js/OutlineController.js` | Thao tác nhận biên và sửa biên |
 | `js/DrawingInput.js`, `DxfInput.js`, `DxfDetect.js` | Nhập ảnh, PDF, DXF; nhận biên DXF |
 | `js/CadController.js`, `PlanController.js` | Lệnh vẽ, vùng, hoàn tác |
+| `js/CadInput.js`, `CadUX.js` | Thao tác kiểu AutoCAD: biểu thức, gợi ý/lịch sử lệnh, Polar, dóng điểm, khung chọn, grip, E/CO/P/ZW, Ctrl+1. Không tính khối lượng |
 | `js/WorkspaceUI.js` | Bảng kết quả, bố cục |
 
 Chi tiết: `docs/QS20.md`, `docs/QS21.md`.

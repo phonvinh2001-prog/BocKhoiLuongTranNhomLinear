@@ -8,6 +8,7 @@ import WorkspaceUI from "./WorkspaceUI.js";
 import OutlineController from './OutlineController.js';
 import PlanController from './PlanController.js';
 import CadController from "./CadController.js";
+import CadUX from './CadUX.js';
 
 console.log("🏗️ System Init: Loading ALU-MASTER v17 Modules...");
 
@@ -47,6 +48,7 @@ if (app) {
     app.cad = new CadController(app, window.workspaceUI);
     app.plan = new PlanController(app.cad);
     app.outline = new OutlineController(app.plan);
+    app.ux = new CadUX(app);
     app.productLibraryUI=new ProductLibraryUI(app);
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";

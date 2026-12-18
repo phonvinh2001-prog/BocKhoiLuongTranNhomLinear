@@ -1,5 +1,6 @@
 import {readDXF} from './DxfInput.js';
 import {segmentsOf} from './CadGeometry.js';
+import {SegmentIndex} from './CadInput.js';
 import {escapeHTML} from './QuantityRules.js';
 import {pdfSegments} from './PdfLines.js';
 import {area} from './OutlineDetect.js';
@@ -47,6 +48,8 @@ export default class DrawingInput{
   needsCalibration(){return !!this.background&&!this.background.calibrated&&document.getElementById('cad_show_source')?.checked!==false;}
   calibrate(a,b,real){const d=Math.hypot(a.x-b.x,a.y-b.y);if(!this.background||d<1e-8||!Number.isFinite(real)||real<=0||real>1000)throw Error('Cần hai điểm khác nhau và chiều dài thực >0, ≤1.000 m');const f=real/d,bg=this.background;bg.x=a.x+(bg.x-a.x)*f;bg.y=a.y+(bg.y-a.y)*f;bg.width*=f;bg.height*=f;bg.calibrated=true;this.info(`${bg.name} · đã hiệu chuẩn ${(real*1000).toFixed(1)} mm`);this.app.draw();this.app.autoSave();}
   getSegments(){if(document.getElementById('cad_show_source')?.checked===false)return [];return this.entities.filter(e=>e.points&&this.layers[e.layer]!==false).flatMap(e=>segmentsOf(e.points,e.closed)).concat(this.backgroundLines());}
+  // Snapping asks only for segments near the cursor; the index is rebuilt when the drawing, layers or scale change.
+  nearSegments(p,r){if(document.getElementById('cad_show_source')?.checked===false)return [];this.backgroundLines();const key=JSON.stringify(this.layers)+'|'+(this.linesKey||'');if(!this.segmentIndex||this.indexEntities!==this.entities||this.indexKey!==key||this.indexLines!==this.lines){this.segmentIndex=new SegmentIndex(this.getSegments());this.indexEntities=this.entities;this.indexKey=key;this.indexLines=this.lines;}return this.segmentIndex.near(p,r);}
   // Lines found in the image/PDF become snap targets, in metres at the present scale.
   backgroundLines(){const b=this.background,l=this.lines;if(!b||!l)return [];const key=[b.x,b.y,b.width,l.length].join();if(this.linesKey!==key){const k=b.width/l.width;this.linesKey=key;this.linesWorld=l.map(s=>({a:{x:b.x+s.a.x*k,y:b.y+s.a.y*k},b:{x:b.x+s.b.x*k,y:b.y+s.b.y*k}}));}return this.linesWorld;}
   getCircles(){if(document.getElementById('cad_show_source')?.checked===false)return [];return this.entities.filter(e=>e.type==='circle'&&this.layers[e.layer]!==false);}

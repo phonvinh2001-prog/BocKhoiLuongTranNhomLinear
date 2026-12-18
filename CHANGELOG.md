@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [21.3.0] - 2026-12-18
+
+### Added
+
+- Thao tác kiểu AutoCAD, không đổi cách tính khối lượng:
+  - Dòng lệnh: Space = Enter; Enter, Space hoặc chuột phải khi rảnh lặp lệnh vừa dùng; ↑ ↓ duyệt 50 lệnh gần nhất; gõ chữ đầu hiện gợi ý lệnh; F2 mở lịch sử lệnh.
+  - Nhập phép tính ở dòng lệnh và ô thông số: `3000+150`, `(6000-200)/2`, `@3000+150<90`.
+  - Nhập động (F12): ô chiều dài và góc cạnh con trỏ; gõ số rồi Tab để khóa chiều dài, gõ góc rồi Enter.
+  - Polar (F10, gia số 15/30/45/90°) và dóng điểm (F11, dừng chuột trên điểm bắt để lấy mốc).
+  - Ký hiệu bắt điểm riêng từng loại kèm nhãn; Tab đổi giữa các điểm bắt chồng nhau.
+  - Khung chọn: kéo trái sang phải chọn vùng nằm trọn, phải sang trái chọn cả vùng chạm; tô sáng vùng dưới con trỏ; Ctrl+A chọn tất cả; Esc bỏ chọn.
+  - Grip: chọn một vùng hiện ô vuông ở đỉnh và giữa cạnh; kéo để sửa biên (cạnh dời song song), gõ khoảng dời rồi Enter. Cạnh giữ loại viền.
+  - Lệnh E/Delete xóa vùng hoặc lỗ đang chọn, CO chép vùng, P kéo màn hình, ZW zoom khung, nhấp đúp chuột giữa = vừa khung. M, CO, E khi chưa chọn sẽ hỏi chọn vùng.
+  - Ctrl+1 (PR): bảng thuộc tính vùng đang chọn, đổi tên và loại viền từng cạnh.
+  - Ô thông số: ↑ ↓ tăng giảm theo bước (Shift ×10), đơn vị hiện trong ô.
+
+### Changed
+
+- Rê chuột chỉ vẽ lại một lần mỗi khung hình; bắt điểm chỉ xét nét DXF gần con trỏ (chỉ mục lưới), bản vẽ lớn hết giật.
+- Lệnh Viền: chọn đúng một cạnh gần nhất trong 8 px màn hình (trước là 0,2 m cố định và đổi mọi cạnh trong phạm vi, nên click gần góc đổi cả hai cạnh); chuột phải lên cạnh chọn thẳng loại viền; click trượt không còn kéo màn hình.
+- Cuộn chuột zoom mượt hơn trên touchpad.
 ## [21.2.0] - 2026-12-18
 
 ### Fixed

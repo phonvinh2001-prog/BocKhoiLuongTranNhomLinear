@@ -22,7 +22,7 @@ export function polygonError(points){
   return null;
 }
 export function segmentsOf(points,closed=true){return points.slice(0,closed?points.length:-1).map((a,i)=>({a,b:points[(i+1)%points.length]}));}
-export function snapPoint(raw,segments,{scale=50,radius=9,enabled=true,ortho=false,base=null,grid=0,circles=[],types=['END','MID','INT','PERP','NEAR','CEN','QUAD']}={}){
+export function snapPoint(raw,segments,{scale=50,radius=9,enabled=true,ortho=false,base=null,grid=0,circles=[],types=['END','MID','INT','PERP','NEAR','CEN','QUAD'],cycle=0}={}){
   let p={...raw},axis=null;if(ortho&&base){axis=Math.abs(raw.x-base.x)>=Math.abs(raw.y-base.y)?'H':'V';p=axis==='H'?{x:raw.x,y:base.y}:{x:base.x,y:raw.y};}
   const candidates=[],limit=radius/scale;
   const add=(q,type,rank)=>{if(!q||axis==='H'&&Math.abs(q.y-base.y)>EPS||axis==='V'&&Math.abs(q.x-base.x)>EPS)return;const d=distance(q,p);if(d<=limit)candidates.push({...q,type,rank,d});};
@@ -31,13 +31,35 @@ export function snapPoint(raw,segments,{scale=50,radius=9,enabled=true,ortho=fal
     // Intersections only among local segments inside the pick aperture; avoids quadratic work on entire plans.
     if(types.includes('INT')){const near=segments.filter(s=>distance(project(p,s.a,s.b),p)<=limit).slice(0,80);for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++)add(intersection(near[i].a,near[i].b,near[j].a,near[j].b),'INT',2);}
   }
-  candidates.sort((a,b)=>a.rank-b.rank||a.d-b.d);if(candidates.length){const {x,y,type}=candidates[0];return {x,y,type};}
+  candidates.sort((a,b)=>a.rank-b.rank||a.d-b.d);
+  // Tab steps through distinct candidates when several lie under the cursor.
+  if(candidates.length){const list=candidates.filter((c,i)=>candidates.findIndex(o=>o.type===c.type&&distance(o,c)<EPS)===i),{x,y,type}=list[(cycle%list.length+list.length)%list.length];return list.length>1?{x,y,type,count:list.length}:{x,y,type};}
   if(grid>0){p={x:Math.round(p.x/grid)*grid,y:Math.round(p.y/grid)*grid};if(axis==='H')p.y=base.y;if(axis==='V')p.x=base.x;return {...p,type:'GRID'};}
   return {...p,type:axis?'ORTHO':null};
 }
+// --- Expressions: numbers with + - * / x × ÷ and brackets. No code is run. ---
+export function evalExpression(text){
+  const s=String(text).replace(/[×xX]/g,'*').replace(/÷/g,'/').replace(/\s+/g,'');
+  if(!s)throw Error('Chưa nhập số');
+  if(!/^[\d.+\-*/()]+$/.test(s))throw Error('Chỉ dùng số và + − × ÷ ( )');
+  let i=0;
+  const peek=()=>s[i];
+  const number=()=>{const m=/^(?:\d+(?:\.\d*)?|\.\d+)/.exec(s.slice(i));if(!m)throw Error('Biểu thức sai ở "'+s.slice(i,i+6)+'"');i+=m[0].length;return Number(m[0]);};
+  const factor=()=>{if(peek()==='+'){i++;return factor();}if(peek()==='-'){i++;return -factor();}if(peek()==='('){i++;const v=sum();if(peek()!==')')throw Error('Thiếu dấu ")"');i++;return v;}return number();};
+  const product=()=>{let v=factor();while(peek()==='*'||peek()==='/'){const op=s[i++],r=factor();if(op==='/'&&Math.abs(r)<1e-15)throw Error('Chia cho 0');v=op==='*'?v*r:v/r;}return v;};
+  const sum=()=>{let v=product();while(peek()==='+'||peek()==='-'){const op=s[i++],r=product();v=op==='+'?v+r:v-r;}return v;};
+  const v=sum();if(i<s.length)throw Error('Biểu thức sai ở "'+s.slice(i,i+6)+'"');
+  if(!Number.isFinite(v))throw Error('Số không hữu hạn');return v;
+}
+// A bare number, or an expression such as 3000+150 or (6000-200)/2, with an optional unit.
+export function parseNumber(text){
+  const s=String(text).trim();if(/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(s))return Number(s.replace(',','.'));
+  if(/^[\d\s.,+\-*/()×÷xX]+$/.test(s)&&/\d/.test(s))return evalExpression(s.replace(/,/g,'.'));
+  throw Error('Nhập một số và đơn vị mm, cm hoặc m');
+}
 export function parseLength(text,unit='mm'){
-  const m=String(text).trim().match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(mm|cm|m)?$/i);
-  if(!m)throw Error('Nhập một số và đơn vị mm, cm hoặc m');const value=Number(m[1].replace(',','.'));
+  const m=String(text).trim().match(/^(.+?)\s*(mm|cm|m)?$/i);
+  if(!m)throw Error('Nhập một số và đơn vị mm, cm hoặc m');const value=parseNumber(m[1]);
   const result=value*({mm:.001,cm:.01,m:1}[(m[2]||unit).toLowerCase()]);if(!Number.isFinite(result))throw Error('Số không hữu hạn');return result;
 }
 export function parseCadInput(text,unit='mm'){
