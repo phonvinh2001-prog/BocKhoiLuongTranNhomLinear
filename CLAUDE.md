@@ -38,7 +38,7 @@ Thêm file kiểm tra mới thì khai báo ở cả `package.json` và `.github/
 | `js/PanelPurchase.js`, `GopCuttingOptimizer.js` | Phôi nhôm, tối ưu ghép |
 | `js/OutlineDetect.js`, `OutlineScale.js`, `OutlineReader.js`, `PdfLines.js` | Nhận biên, tỷ lệ, đọc số, nét PDF |
 | `js/OutlineController.js` | Thao tác nhận biên và sửa biên |
-| `js/DrawingInput.js`, `DxfInput.js` | Nhập ảnh, PDF, DXF |
+| `js/DrawingInput.js`, `DxfInput.js`, `DxfDetect.js` | Nhập ảnh, PDF, DXF; nhận biên DXF |
 | `js/CadController.js`, `PlanController.js` | Lệnh vẽ, vùng, hoàn tác |
 | `js/WorkspaceUI.js` | Bảng kết quả, bố cục |
 
@@ -57,4 +57,4 @@ Chi tiết: `docs/QS20.md`, `docs/QS21.md`.
 1. Đối chiếu với 2–3 công trình đã đặt hàng thật.
 2. Bản vẽ A3 (PDF và DXF) có mã thanh khớp phiếu đặt hàng.
 3. Báo giá theo đơn giá m²/cây, VAT, phụ thu.
-4. Nhập: nắn ảnh nghiêng, block và cung tròn trong DXF, góc rải bất kỳ.
+4. Nhập: nắn ảnh nghiêng, góc rải bất kỳ (phòng xiên trong DXF đã nhận được biên).

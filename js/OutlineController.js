@@ -1,4 +1,5 @@
 import {inkClasses,layersFromInk,layersFromSegments,detectOutline,barDirection,cleanup} from './OutlineDetect.js';
+import {detectDXF} from './DxfDetect.js';
 import {matchScale,applyDimensions,readNumbers,setSideLength,moveSide,flattenSide} from './OutlineScale.js';
 import {readImageNumbers} from './OutlineReader.js';
 import {CadSession,distance,polygonError,parseLength,project,segmentsOf} from './CadGeometry.js';
@@ -82,15 +83,13 @@ export default class OutlineController{
   async detect(p){
     this.say('Đang nhận biên…');const ticket=this.ticket=(this.ticket||0)+1,s=await this.prepare();await new Promise(r=>setTimeout(r,15));if(ticket!==this.ticket||!this.mode)return;
     let options=[],toDrawing,unit;
-    if(s.kind==='dxf'){const lines=this.input.entities.filter(e=>e.points&&this.input.layers[e.layer]!==false).flatMap(e=>segmentsOf(e.points,e.closed).map(t=>({...t,layer:e.layer})));
-      for(const span of [24,60,150]){const N=1500,k=N/span,x0=p.x-span/2,y0=p.y-span/2,near=lines.filter(t=>Math.max(t.a.x,t.b.x)>x0&&Math.min(t.a.x,t.b.x)<x0+span&&Math.max(t.a.y,t.b.y)>y0&&Math.min(t.a.y,t.b.y)<y0+span),g=q=>({x:(q.x-x0)*k,y:(q.y-y0)*k}),exact=near.map(t=>({a:g(t.a),b:g(t.b),layer:t.layer})),layers=layersFromSegments(exact,N,N);
-        options=detectOutline({layers,w:N,h:N,seed:{x:N/2,y:N/2},exact});toDrawing=q=>({x:(q.x/k+x0)*1000,y:(q.y/k+y0)*1000});unit=1;this.layers=layers;if(options.length)break;}
+    if(s.kind==='dxf'){const r=detectDXF({entities:this.input.entities,visible:l=>this.input.layers[l]!==false,point:p});options=r.options;this.layers=r.layers;toDrawing=q=>q;unit=1;
       this.mm=1;this.known=true;
     }else{const b=this.input.background,px=b.width/this.input.image.naturalWidth,seed={x:(p.x-b.x)/px*s.f,y:(p.y-b.y)/px*s.f};if(seed.x<0||seed.y<0||seed.x>=s.w||seed.y>=s.h)return this.say('Bấm vào bên trong bản vẽ',true);
       options=detectOutline({layers:s.layers,w:s.w,h:s.h,seed,exact:s.exact});toDrawing=q=>({x:q.x/s.f,y:q.y/s.f});this.layers=s.layers;this.known=b.calibrated;this.mm=b.calibrated?px*1000:null;}
     if(ticket!==this.ticket||!this.mode)return;
     if(!options.length){this.mode='pick';this.render();return this.say('Không chắc biên phòng ở đây. Thử bấm chỗ trống khác, dùng ảnh rõ hơn hoặc PDF gốc, hoặc gõ CAL rồi PL: điểm vẽ tự bắt vào nét của bản vẽ.',true);}
-    this.options=options.map(o=>({raw:o.points.map(toDrawing),direction:barDirection(o.points,this.layers),exact:s.kind==='dxf'}));this.mode='preview';this.numbers=[];this.choose(0);this.cad.ui.fit();
+    this.options=options.map(o=>({raw:o.points.map(toDrawing),direction:s.kind==='dxf'?o.direction:barDirection(o.points,this.layers),exact:s.kind==='dxf'}));this.mode='preview';this.numbers=[];this.choose(0);this.cad.ui.fit();
     const numbers=await s.numbers;if(ticket!==this.ticket||this.mode!=='preview')return;this.numbers=numbers;if(!this.past.length)this.choose(this.index);else this.render();
   }
   // this.points are millimetres once the scale is known, drawing pixels before that.

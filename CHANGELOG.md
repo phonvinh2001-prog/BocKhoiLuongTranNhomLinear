@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [21.2.0] - 2026-12-18
+
+### Fixed
+
+- Nhập DXF: đọc tường, cột, cửa nằm trong block (kể cả block lồng nhau, xoay, co giãn, lật, MINSERT); layer 0 trong block theo layer của INSERT.
+- Polyline có đoạn cong (bulge), ARC, ELLIPSE, SPLINE được chia thành đoạn thẳng thay vì bỏ cả đường.
+- Đọc biên HATCH, SOLID, POLYLINE kiểu cũ trong block; bỏ khung paper space, layer đóng băng; layer tắt được ẩn sẵn.
+- Bỏ giới hạn 30.000 đỉnh khi nhập (nay 400.000); bản vẽ lớn chỉ không lưu vào trình duyệt.
+- Nhận biên DXF: xoay theo hướng tường khi bản vẽ đặt xiên; polyline hoặc hatch kín trùng phòng thay cho biên dò để lấy góc chính xác; cung cửa tách riêng để không lẹm biên.
+
 ## [21.1.0] - 2026-12-18
 
 ### Changed
