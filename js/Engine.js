@@ -35,7 +35,7 @@ import PreviewRenderer from "./PreviewRenderer.js"; // Nhập renderer cho previ
 import { CAD_UTILS } from "./CADParser.js";
 import { JointSolver } from "./JointSolver.js";
 
-import { distribute, splitRun, packCuts, structureForRuns, csvText, escapeHTML } from './QuantityRules.js';
+import { distribute, splitRun, packCuts, structureForRuns, csvText, escapeHTML, RULES, layoutStrips, hangersWithJoints, splitWithOverlap, rodBars, orderBars } from './QuantityRules.js';
 import { xlsxBytes, layoutDXF } from './ExportFormats.js';
 import {netArea,ringArea,openingsError,regionIntervals} from './PlanGeometry.js';
 import { validateProject } from './ProjectData.js';
@@ -102,7 +102,7 @@ export default class Engine {
     this.jointSolver = new JointSolver();
     // Default Joint Config
     this.state.jointConfig = {
-      pattern: "DEFAULT", // DEFAULT, GRID, BRICK, RANDOM
+      pattern: "EQUAL", // EQUAL (chia đều), BRICK (so le), BALANCED, DEFAULT, RANDOM
       patternShift: 0.5,
     };
     // Initialize in PRESET mode (this will hide CMD bar)
@@ -296,9 +296,9 @@ export default class Engine {
     if (!presets) {
       // Khởi tạo danh sách mặc định
       presets = [
-        { name: "C85", pW: 85, gW: 15, maxL: 6.0, color: "#E3F2FD" },
+        { name: "C85", pW: 85, gW: 15, maxL: 7.0, color: "#E3F2FD" },
         { name: "U-Baffle", pW: 200, gW: 50, maxL: 4.0, color: "#FFF3E0" },
-        { name: "G200", pW: 200, gW: 20, maxL: 6.0, color: "#F3E5F5" },
+        { name: "G200", pW: 200, gW: 20, maxL: 7.0, color: "#F3E5F5" },
       ];
       saveToStorage("USER_PRESETS", presets);
     }
@@ -885,9 +885,9 @@ export default class Engine {
 
     const pW = pW_mm / 1000; // Bản rộng tấm (m)
     const gW = this.getInputValue("cfg_gW", 0, 500, 0, true) / 1000; // Khe hở giữa tấm (m)
-    const wGap = this.getInputValue("cfg_wGap", 0, 500, 0, true) / 1000; // Khe hở tường (m)
+    // Quy tắc chốt 26/12/2026: không cắt ngắn thanh vì khe hở đầu (V góc che), nên không trừ khe tường.
 
-    const maxL = Math.min(this.getInputValue("cfg_maxL", 0.5, 12.0, 6.0, true), this.getInputValue("cfg_maxTrans", 0.5, 100, 12, true)); // Chiều dài nhôm tối đa (m)
+    const maxL = Math.min(this.getInputValue("cfg_maxL", 0.5, 12.0, RULES.maxL, true), this.getInputValue("cfg_maxTrans", 0.5, 100, 12, true)); // Chiều dài nhôm tối đa (m)
     if (!maxL || maxL <= 0)
       return this.showFeedback(
         "Lỗi: Chiều dài nhôm max không hợp lệ!",
@@ -920,20 +920,19 @@ export default class Engine {
     const start = isVert ? minX : minY;
     const end = isVert ? maxX : maxY;
 
-    // [LƯU Ý THỰC TẾ] Offset = dịch điểm khởi đầu rải để tấm không bị lệch về 1 bên
-    // Tránh tình huống: 1 bên có tấm 50mm, bên kia hở 150mm
-    let offset = ((end - start) % module) / 2;
-    if (offset < pW / 2) offset += module / 2;
+    // [QUY TẮC 26/12] n = floor((W + gW) / M) dãy, phần hở r chia đều hai bên, V góc che.
+    // Không thêm dãy vượt tường. Vùng không chữ nhật: bỏ dãy có đường tâm không cắt vùng.
+    const layout = layoutStrips(start, end, pW, gW);
+    this.state.stripLayout = { n: layout.n, sideGap: layout.r / 2 };
 
-    // [VÒNG LẶP] Rải tấm: Từ start đến end, mỗi lần cách "module"
-    for (let pos = start - module + offset; pos < end; pos += module) {
+    for (const pos of layout.starts) {
       const center = pos + pW / 2; // Tâm tấm (dùng để bắn tia tìm cắt với tường)
       const segs = this.rayCast(center, isVert); // Bắn tia từ tâm tấm, tìm đoạn giao với tường
 
       // [THI CÔNG] Xử lý từng đoạn tấm: nếu phòng có cột/hộc giữa, sẽ có multiple segs
       segs.forEach((seg) => {
         // [BÓC TÁCH] Chiều dài hữu ích của đoạn = (điểm cuối - điểm đầu) - 2 lần khe tường
-        let runLen = seg.end - seg.start - wGap * 2;
+        let runLen = seg.end - seg.start;
         if (runLen > 0.01) {
           // [REFACTORED] DÙNG JOINT SOLVER ĐỂ TÍNH TOÁN CẮT TẤM
 
@@ -985,9 +984,8 @@ export default class Engine {
           // [SỬA LỖI 3] Áp dụng offset cho điểm bắt đầu/kết thúc tấm (chỉ dùng wGap, bỏ SAFE_DIST)
           // [NGUYÊN NHÂN] Tấm trần cần sát viền, chỉ cách wGap hoặc offset của V-Góc
           // [THI CÔNG] SAFE_DIST (300mm) chỉ dùng cho kết cấu (xương/ty), không cho tấm
-          const minOffsetBoundary = wGap;
-          let adjustedStart = seg.start + minOffsetBoundary;
-          let adjustedEnd = seg.end - minOffsetBoundary;
+          let adjustedStart = seg.start;
+          let adjustedEnd = seg.end;
 
           // [SỬA LỖI 4] Điều chỉnh offset dựa trên loại viền tại 2 cạnh
           // [NGUYÊN NHÂN] V-Góc (25mm), Shadow (15mm), Fascia → độ dày khác nhau
@@ -1039,7 +1037,8 @@ export default class Engine {
         const run={x1:vertical?pos:seg.start,y1:vertical?seg.start:pos,x2:vertical?pos:seg.end,y2:vertical?seg.end:pos,len,pieces:splitRun(len,stock)};
         let cursor=0;run.joints=run.pieces.slice(0,-1).map(l=>(cursor+=l));
         const at=t=>({x:run.x1+(run.x2-run.x1)*t/len,y:run.y1+(run.y2-run.y1)*t/len});
-        const positions=[...this.getLinearDistribution(0,len,tY),...run.joints].sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x-a[i-1])>1e-8);
+        if(len<0.3-1e-8){this.state.warnings.push('Nhịp nhỏ hơn 300 mm cần cấu tạo riêng');this.state.carriers.push(run);continue;}
+        const {positions,warnings}=hangersWithJoints(len,tY,run.joints);this.state.warnings.push(...warnings);
         positions.forEach(p=>this.state.hangers.push(at(p)));run.joints.forEach(p=>this.state.carrierJoints.push(at(p)));this.state.carriers.push(run);
       }
     }
@@ -1308,7 +1307,7 @@ export default class Engine {
   }
 
   // --- [MỚI] THUẬT TOÁN TỐI ƯU CẮT THANH (BIN PACKING ALGORITHM) ---
-  calculateOptimizedBars(segments, barLength, sawBladeWidth = 0.005) {
+  calculateOptimizedBars(segments, barLength, sawBladeWidth = RULES.kerf) {
     return packCuts(segments.flatMap(s=>splitRun(s,barLength)),barLength,sawBladeWidth).count;
   }
 
@@ -1327,24 +1326,25 @@ export default class Engine {
     const waste=1+this.getInputValue('cfg_waste',0,50,3)/100;
     const stock=this.getInputValue('cfg_carrierL',1,12,3),rodStock=this.getInputValue('cfg_rodStock',0.5,12,3);
     const grossArea=ringArea(this.state.points),ceilingArea=this.getPolygonArea(),structureArea=netArea(this.state.points,this.state.openings||[],'STRUCTURE'),pW=this.getInputValue('cfg_pW',10,1000,100)/1000,gW=this.getInputValue('cfg_gW',0,500,0)/1000;
-    const panelGroups={};let panelLen=0,splices=0;
-    for(const s of this.state.strips){panelLen+=s.totalLen;splices+=s.splices||0;for(const p of s.pieces){const key=p.len.toFixed(3);panelGroups[key] ||= {qty:0,status:p.status};panelGroups[key].qty++;}}
+    const panelGroups={};let panelLen=0,splices=0;const pieceLens=[];
+    for(const s of this.state.strips){panelLen+=s.totalLen;splices+=s.splices||0;for(const p of s.pieces){pieceLens.push(p.len);const key=p.len.toFixed(3);panelGroups[key] ||= {qty:0,status:p.status};panelGroups[key].qty++;}}
+    const panelOrder=orderBars(pieceLens);
     const norm=mode==='NORM';if(norm){panelLen=ceilingArea/(pW+gW);}
     const carrierSegments=this.state.carriers.map(c=>c.len),carrierLen=norm?structureArea/this.getInputValue('cfg_cX',0.5,5,1):carrierSegments.reduce((a,b)=>a+b,0);
     const edgeLengths=type=>this.state.edges.filter(e=>e.type===type).map(e=>Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y));
-    const trim=type=>{const a=edgeLengths(type),n=a.reduce((s,l)=>s+l,0);return {totalLen:n.toFixed(3),bars:Math.ceil(this.calculateOptimizedBars(a,3)*waste)};};
+    const trim=type=>{const a=edgeLengths(type),n=a.reduce((s,l)=>s+l,0),cuts=a.flatMap(l=>splitWithOverlap(l,3)),plan=cuts.length?packCuts(cuts,3):{count:0,bars:[]};return {totalLen:n.toFixed(3),bars:Math.ceil(plan.count*waste-1e-9),stock:3,plan:cuts.length?plan:null};};
     const hangers=norm?Math.ceil(structureArea/(this.getInputValue('cfg_cX',0.5,5,1)*this.getInputValue('cfg_tY',0.5,5,1))):this.state.hangers.length;
-    const length=this.getRodLength();const rodPlan=length===null||length>rodStock?null:packCuts(Array(hangers).fill(length),rodStock,0.005);
+    const measured=this.getRodLength(),provisional=measured===null,length=provisional?RULES.rodDefault:measured;const rods=rodBars(hangers,length,rodStock,RULES.kerf,waste-1);
     const carrierPlan=packCuts(carrierSegments.flatMap(l=>splitRun(l,stock)),stock);
-    const warnings=[...new Set(this.state.warnings||[])];if(length!==null&&length>rodStock)warnings.push('Ty lắp dài hơn cây ty; cần quy cách được duyệt, không tự nối');if(length===null)warnings.push('Thiếu cao độ neo/trần cùng mốc hoặc chiều dài ty lắp hợp lệ');
+    const warnings=[...new Set(this.state.warnings||[])];if(!rods)warnings.push('Ty lắp dài hơn cây ty; cần quy cách được duyệt, không tự nối');if(provisional)warnings.push('Ty dùng số tạm '+Math.round(RULES.rodDefault*1000)+' mm vì chưa có cao độ neo/trần; sửa khi có số đo');
     if(this.state.strips.some(s=>s.pieces.some(p=>p.status==='BAD')))warnings.push('Có đoạn dưới chiều dài cắt tối thiểu; cần kiểm tra');
     if(this.state.openings?.length)warnings.push('Có lỗ kỹ thuật: đã trừ theo phạm vi từng lỗ; xương/ty gia cường và viền cong quanh lỗ cần cấu tạo riêng');
     if(norm)warnings.push('Định mức chỉ tham khảo; chi tiết thanh và nối lấy từ bố trí thực tế');
     return {schemaVersion:1,mode,presetName:this.currentPreset?.name||'Tùy chỉnh',color:this.currentPreset?.color||'#E3F2FD',totalArea:ceilingArea.toFixed(3),ceilingArea,grossArea,openingArea:grossArea-ceilingArea,structureArea,openingDetails:(this.state.openings||[]).map(h=>({id:h.id,name:h.name,scope:h.scope,area:h.type==='circle'?Math.PI*h.radius*h.radius:ringArea(h.points)})),panelFaceArea:this.state.strips.reduce((n,s)=>n+s.totalLen*s.width,0),panelWidth:pW*1000,warnings,complete:!warnings.length,
-      carriers:{totalLen:carrierLen.toFixed(3),bars:Math.ceil((norm?Math.ceil(carrierLen/stock):carrierPlan.count)*waste),couplers:Math.ceil(this.state.carriers.reduce((n,c)=>n+splitRun(c.len,stock).length-1,0)*waste),stock,plan:carrierPlan},
+      carriers:{totalLen:carrierLen.toFixed(3),bars:Math.ceil((norm?Math.ceil(carrierLen/stock):carrierPlan.count)*waste-1e-9),couplers:Math.ceil(this.state.carriers.reduce((n,c)=>n+splitRun(c.len,stock).length-1,0)*waste),stock,plan:carrierPlan},
       trims:trim('WALL_V'),shadowTrims:trim('SHADOW'),fascia:{totalLen:edgeLengths('FASCIA').reduce((a,b)=>a+b,0).toFixed(3),segments:edgeLengths('FASCIA')},
-      hangers:{total:hangers,sets:Math.ceil(hangers*waste),tyRenBars:rodPlan?Math.ceil(rodPlan.count*waste):null,installedLength:length,stock:rodStock,plan:rodPlan,details:{tyRenMeters:length===null?null:(hangers*length).toFixed(3),noDan:Math.ceil(hangers*waste),ecuLongDen:Math.ceil(hangers*2*waste),mocTreoXuong:Math.ceil(hangers*waste)}},
-      panels:{groups:panelGroups,totalLen:panelLen.toFixed(3)},accessories:{splicer:Math.ceil(splices*waste)}};
+      hangers:{total:hangers,sets:Math.ceil(hangers*waste),tyRenBars:rods?rods.purchase:null,perBar:rods?.perBar??null,shortest:rods?.shortest??null,provisional,installedLength:length,stock:rodStock,plan:null,details:{tyRenMeters:length===null?null:(hangers*length).toFixed(3),noDan:Math.ceil(hangers*waste),ecuLongDen:Math.ceil(hangers*2*waste),mocTreoXuong:Math.ceil(hangers*waste)}},
+      panels:{groups:panelGroups,order:panelOrder,totalLen:panelLen.toFixed(3)},accessories:{splicer:Math.ceil(splices*waste)}};
   }
 
   getRodLength() {
@@ -1369,10 +1369,12 @@ export default class Engine {
     const add=(name,kind,len,qty,unit,total='')=>rows.push([zone,name,kind,len,qty,unit,total,m.mode]);
     if(Number.isFinite(m.grossArea)){add('Diện tích trần bao','Diện tích','',m.grossArea.toFixed(3),'m²');for(const h of m.openingDetails||[])add('Lỗ: '+h.name+(h.scope==='PANEL'?' (chỉ tấm)':' (tấm/xương/ty)'),'Diện tích','',h.area.toFixed(3),'m²');add('Diện tích trần net','Diện tích','',m.ceilingArea.toFixed(3),'m²');}
     for(const [len,item] of Object.entries(m.panels.groups))add('Thanh '+m.presetName,'Đoạn lắp',Math.round(Number(len)*1000),item.qty,'Thanh',(Number(len)*item.qty).toFixed(3));
+    for(const g of m.panels.order||[])add('Thanh '+m.presetName,'Đặt sản xuất (+1 dự phòng)',Math.round(g.length*1000),g.order,'Thanh',(g.length*g.order).toFixed(3));
     add('Xương','Mét lắp','',m.carriers.totalLen,'m',m.carriers.totalLen);
     add('Xương','Cây mua',m.carriers.stock*1000,m.carriers.bars,'Cây',(m.carriers.bars*m.carriers.stock).toFixed(3));
     add('Nối xương','Mua','',m.carriers.couplers,'Cái');
-    add('Ty treo','Điểm lắp',m.hangers.installedLength===null?'Chưa đủ cao độ':Math.round(m.hangers.installedLength*1000),m.hangers.total,'Ty',m.hangers.details.tyRenMeters??'Chưa đủ dữ liệu');
+    add('Ty treo'+(m.hangers.provisional?' (số tạm)':''),'Điểm lắp',m.hangers.installedLength===null?'Chưa đủ cao độ':Math.round(m.hangers.installedLength*1000),m.hangers.total,'Ty',m.hangers.details.tyRenMeters??'Chưa đủ dữ liệu');
+    if(m.hangers.perBar)add('Ty ren - cách cắt','Mỗi cây: '+m.hangers.perBar+' ty, ty ngắn nhất '+Math.round(m.hangers.shortest*1000)+' mm','','','');
     add('Ty ren','Cây mua',m.hangers.stock*1000,m.hangers.tyRenBars??'Chưa đủ dữ liệu','Cây',m.hangers.tyRenBars===null?'':(m.hangers.tyRenBars*m.hangers.stock).toFixed(3));
     add('Nở đạn','Mua','',m.hangers.details.noDan,'Cái');add('Móc treo','Mua','',m.hangers.details.mocTreoXuong,'Cái');add('Ecu/long đen','Mua','',m.hangers.details.ecuLongDen,'Bộ');
     add('V-góc','Mét lắp','',m.trims.totalLen,'m',m.trims.totalLen);add('V-góc','Cây mua',3000,m.trims.bars,'Cây',(m.trims.bars*3).toFixed(3));
@@ -1418,7 +1420,7 @@ export default class Engine {
     this.state.cadData=data.cad||null;
     this.state.inputMode=data.inputMode||'FREE';
     for(const [k,v] of Object.entries(data.inputs||{})){const el=document.getElementById(k);if(el&&/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(k))el.value=v;}
-    this.state.jointConfig=structuredClone(data.jointConfig||{pattern:data.inputs?.cfg_joint_pattern||'DEFAULT',patternShift:Number(data.inputs?.cfg_joint_shift||50)/100});
+    this.state.jointConfig=structuredClone(data.jointConfig||{pattern:data.inputs?.cfg_joint_pattern||'EQUAL',patternShift:Number(data.inputs?.cfg_joint_shift||50)/100});
     this.state.manualJointsMap=structuredClone(data.manualJointsMap||{});
     this.currentPreset={name:data.presetName||'Tùy chỉnh',color:data.presetColor||'#E3F2FD'};
     // Preserve saved geometry, rather than regenerate U/L with missing legacy controls.
@@ -2319,13 +2321,13 @@ export default class Engine {
     if(file.size>2000000){this.showFeedback('File mẫu quá lớn','error');return;}
     const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.kind!=='QS_PROFILE'||p.version!==1)throw Error('Sai định dạng mẫu');
       validateProject({version:'18.0',projectZones:[],presets:p.presets,currentWork:{points:[],inputs:p.inputs}});
-      const snapshot=this.captureState();snapshot.inputs={...snapshot.inputs,...p.inputs};snapshot.jointConfig={pattern:p.inputs.cfg_joint_pattern||'DEFAULT',patternShift:Number(p.inputs.cfg_joint_shift||50)/100};this.userPresets=p.presets;this.updatePresetDropdown();this.restoreState(snapshot);saveToStorage('USER_PRESETS',this.userPresets);this.saveState();this.showFeedback('Đã tải thiết lập','success');
+      const snapshot=this.captureState();snapshot.inputs={...snapshot.inputs,...p.inputs};snapshot.jointConfig={pattern:p.inputs.cfg_joint_pattern||'EQUAL',patternShift:Number(p.inputs.cfg_joint_shift||50)/100};this.userPresets=p.presets;this.updatePresetDropdown();this.restoreState(snapshot);saveToStorage('USER_PRESETS',this.userPresets);this.saveState();this.showFeedback('Đã tải thiết lập','success');
     }catch(e){this.showFeedback(e.message,'error');}finally{event.target.value='';}};reader.readAsText(file);
   }
 
   cutRows(metrics,zone) {
     const rows=[['Khu vực','Vật tư','Cây số','Stock (mm)','Các đoạn (mm)','Kerf (mm)','Dư (mm)']];
-    for(const [name,plan] of [['Xương',metrics.carriers.plan],['Ty ren',metrics.hangers.plan]])if(plan)plan.bars.forEach((b,i)=>rows.push([zone,name,i+1,plan.stock*1000,b.cuts.map(l=>Math.round(l*1000)).join(' + '),Math.round(b.kerf*1000),Math.round(b.remaining*1000)]));
+    for(const [name,plan] of [['Xương',metrics.carriers.plan],['V-góc',metrics.trims?.plan],['Ty ren',metrics.hangers.plan]])if(plan)plan.bars.forEach((b,i)=>rows.push([zone,name,i+1,plan.stock*1000,b.cuts.map(l=>Math.round(l*1000)).join(' + '),Math.round(b.kerf*1000),Math.round(b.remaining*1000)]));
     return rows;
   }
 

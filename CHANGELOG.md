@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [18.6.0] - 2026-12-26
+
+### Changed
+
+- Quy tắc bóc khối lượng theo tham số chốt 26/12/2026: biên 100 mm, mạch cưa 3 mm, Lmax 7 m, chia đều mặc định, rải thanh chia đều phần hở hai bên, không trừ khe tường, ty dời về mối nối xương, làm tròn thanh 10 mm + 1 dự phòng mỗi nhóm, V góc chồng mí 5 mm, ty số tạm 1000 mm khi thiếu cao độ.
+
+### Added
+
+- `tests/spec-26-12.test.mjs`: hai ví dụ số của bản đặc tả làm test hồi quy.
+
 ## [2026-01-26]
 
 ### Added
