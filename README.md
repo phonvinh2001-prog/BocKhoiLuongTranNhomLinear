@@ -1,5 +1,11 @@
 # ALU-MASTER STUDIO
 
+## v18.7 — dùng trên điện thoại
+
+- Nhập mặt bằng theo cạnh, không cần lệnh CAD: tab **Nhập cạnh**, mỗi cạnh chọn hướng (→ ↓ ← ↑) và gõ chiều dài (mm, hoặc 6m, 450cm). Có mẫu chữ nhật và chữ L, xem trước hình ngay, cạnh cuối còn hở thì tự khép, cạnh cắt nhau bị báo lỗi. Tùy chọn gán V góc cho mọi cạnh.
+- Màn hình hẹp (≤ 650 px): mỗi lúc một màn hình, chuyển bằng thanh dưới (Nhập liệu, Bản vẽ, Khối lượng, Khu vực); ô nhập lớn, chữ 16 px; một ngón kéo, hai ngón chụm để xem bản vẽ.
+- Tab Đặt mua hiện dòng đặt sản xuất thanh (+1 dự phòng).
+
 ## v18.6 — logic tính đã chốt (26/12/2026)
 
 Bộ máy tính theo đúng các tham số đã chốt trong bản đặc tả logic trần linear:

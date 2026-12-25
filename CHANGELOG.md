@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [18.7.0] - 2026-12-26
+
+### Added
+
+- Nhập mặt bằng theo cạnh (`js/QuickPlan.js`, `js/QuickPlanUI.js`) cho điện thoại, không cần lệnh CAD.
+- Bố cục điện thoại và kéo/chụm bản vẽ (`js/MobileLayout.js`, `css/mobile.css`).
+- `tests/quick-plan.test.mjs`.
+
+### Fixed
+
+- Tab Đặt mua hiện dòng đặt sản xuất thanh.
+
 ## [18.6.0] - 2026-12-26
 
 ### Changed

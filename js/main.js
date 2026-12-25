@@ -6,6 +6,8 @@ import VisualOverlay from "./VisualOverlay.js";
 import WorkspaceUI from "./WorkspaceUI.js";
 import PlanController from './PlanController.js';
 import CadController from "./CadController.js";
+import QuickPlanUI from "./QuickPlanUI.js";
+import MobileLayout from "./MobileLayout.js";
 
 console.log("🏗️ System Init: Loading ALU-MASTER v17 Modules...");
 
@@ -44,6 +46,8 @@ if (app) {
     window.workspaceUI = new WorkspaceUI(app);
     app.cad = new CadController(app, window.workspaceUI);
     app.plan = new PlanController(app.cad);
+    try { app.quickPlan = new QuickPlanUI(app, app.cad, window.workspaceUI); } catch (e) { console.error('⚠️ QuickPlan Init Failed:', e); }
+    try { window.mobileLayout = new MobileLayout(app, window.workspaceUI); } catch (e) { console.error('⚠️ Mobile layout Init Failed:', e); }
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";
   }, 200);

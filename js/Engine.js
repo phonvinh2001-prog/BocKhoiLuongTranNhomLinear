@@ -1369,7 +1369,7 @@ export default class Engine {
     const add=(name,kind,len,qty,unit,total='')=>rows.push([zone,name,kind,len,qty,unit,total,m.mode]);
     if(Number.isFinite(m.grossArea)){add('Diện tích trần bao','Diện tích','',m.grossArea.toFixed(3),'m²');for(const h of m.openingDetails||[])add('Lỗ: '+h.name+(h.scope==='PANEL'?' (chỉ tấm)':' (tấm/xương/ty)'),'Diện tích','',h.area.toFixed(3),'m²');add('Diện tích trần net','Diện tích','',m.ceilingArea.toFixed(3),'m²');}
     for(const [len,item] of Object.entries(m.panels.groups))add('Thanh '+m.presetName,'Đoạn lắp',Math.round(Number(len)*1000),item.qty,'Thanh',(Number(len)*item.qty).toFixed(3));
-    for(const g of m.panels.order||[])add('Thanh '+m.presetName,'Đặt sản xuất (+1 dự phòng)',Math.round(g.length*1000),g.order,'Thanh',(g.length*g.order).toFixed(3));
+    for(const g of m.panels.order||[])add('Thanh '+m.presetName,'Đặt sản xuất',Math.round(g.length*1000),g.order,'Thanh',(g.length*g.order).toFixed(3));
     add('Xương','Mét lắp','',m.carriers.totalLen,'m',m.carriers.totalLen);
     add('Xương','Cây mua',m.carriers.stock*1000,m.carriers.bars,'Cây',(m.carriers.bars*m.carriers.stock).toFixed(3));
     add('Nối xương','Mua','',m.carriers.couplers,'Cái');
