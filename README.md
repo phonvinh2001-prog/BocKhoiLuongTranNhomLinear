@@ -1,5 +1,10 @@
 # ALU-MASTER STUDIO
 
+## v18.8 — sửa hai chỗ khó dùng trên điện thoại
+
+- Chạm vào ô số thì số cũ được chọn sẵn, gõ số mới sẽ thay thế (trước đây bị dính thành 90006000).
+- Bảng khối lượng vừa màn hình điện thoại: ẩn cột Khu vực, Tổng dài, Chế độ; cột Số lượng luôn thấy, không phải vuốt ngang.
+
 ## v18.7 — dùng trên điện thoại
 
 - Nhập mặt bằng theo cạnh, không cần lệnh CAD: tab **Nhập cạnh**, mỗi cạnh chọn hướng (→ ↓ ← ↑) và gõ chiều dài (mm, hoặc 6m, 450cm). Có mẫu chữ nhật và chữ L, xem trước hình ngay, cạnh cuối còn hở thì tự khép, cạnh cắt nhau bị báo lỗi. Tùy chọn gán V góc cho mọi cạnh.

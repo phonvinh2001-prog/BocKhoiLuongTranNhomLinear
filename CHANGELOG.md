@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [18.8.0] - 2026-12-26
+
+### Fixed
+
+- Điện thoại: chạm ô số chọn sẵn giá trị cũ; bảng khối lượng không cần vuốt ngang để thấy cột Số lượng.
+
 ## [18.7.0] - 2026-12-26
 
 ### Added

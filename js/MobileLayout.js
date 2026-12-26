@@ -21,6 +21,20 @@ export default class MobileLayout {
     document.addEventListener('quickplan:applied', () => { if (isPhone()) this.go('drawing'); });
     this.go('inspector');
     this.touch();
+    this.selectOnFocus();
+  }
+  // Chạm vào ô số thì chọn sẵn số cũ, để gõ số mới thay thế chứ không bị dính vào (90006000).
+  selectOnFocus() {
+    document.addEventListener('focusin', e => {
+      const el = e.target;
+      if (!el || el.tagName !== 'INPUT' || el.id === 'cmd-input') return;
+      const numeric = el.type === 'number' || ['decimal', 'numeric'].includes(el.inputMode) || el.closest('.quick-plan');
+      if (!numeric || el.readOnly || el.disabled) return;
+      const pick = () => { try { el.select(); el.setSelectionRange?.(0, el.value.length); } catch {} };
+      pick(); setTimeout(pick, 0);
+      // Trình duyệt điện thoại có thể bỏ vùng chọn ở lần nhả ngón đầu tiên; giữ lại một lần.
+      el.addEventListener('mouseup', ev => { if (el.selectionStart === el.selectionEnd) { ev.preventDefault(); pick(); } }, { once: true });
+    });
   }
   go(view) {
     for (const [v] of VIEWS) this.shell.classList.toggle('m-view-' + v, v === view);
