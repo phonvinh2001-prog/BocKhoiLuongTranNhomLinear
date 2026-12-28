@@ -6,11 +6,12 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ALU-MASTER · Không gian QS v21.2</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ALU-MASTER · Không gian QS v22.0</title>
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/workspace.css" />
     <link rel="stylesheet" href="css/cad.css" />
+    <link rel="stylesheet" href="css/mobile.css" />
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
   </head>
@@ -279,7 +280,7 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           </div>
           <div class="row">
             <label>Chiều dài Nhôm</label>
-            <input type="number" id="cfg_maxL" value="6.0" placeholder="m" />
+            <input type="number" id="cfg_maxL" value="7.0" placeholder="m" />
           </div>
           <div class="row">
             <label>Xe chở dài tối đa (m)</label>
@@ -306,10 +307,6 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
         <!-- GROUP 3: STRUCTURE -->
         <div class="group">
           <div class="group-title">3. Viền & Kết cấu</div>
-          <div class="row">
-            <label>Khe hở Tường</label>
-            <input type="number" id="cfg_wGap" value="0" placeholder="mm" />
-          </div>
           <div class="row">
             <label>Bước Xương</label>
             <input type="number" id="cfg_cX" value="1.0" placeholder="m" />
@@ -367,7 +364,7 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           <div class="row"><label for="cfg_rodAdjust">Bù cấu tạo ty (mm)</label><input id="cfg_rodAdjust" type="number" value="0"></div>
           <div class="row"><label for="cfg_rodStock">Cây ty ren mua (m)</label><input id="cfg_rodStock" type="number" value="3" min="0.5" step="0.1"></div>
           <p>Ty = cao độ neo − cao độ trần + bù cấu tạo. Mốc phải thống nhất. Thiếu số liệu sẽ chưa có lượng mua ty.</p>
-          <p>Xương/ty: đầu 150 mm; hở cuối trên 300 mm mới bù về 150 mm. Ty tăng cường tại nối xương.</p>
+          <p>Xương/ty: đầu tuyến 100 mm; hở cuối trên 300 mm thì thêm 1 cây cách đầu 100 mm. Ty gần nhất được dời về mối nối xương. Thiếu cao độ thì ty dùng số tạm 1000 mm. Mạch cưa 3 mm, hao hụt 3%.</p>
         </div>
         <!-- GROUP 3+: JOINT PATTERNS -->
         <div class="group">
@@ -375,8 +372,9 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           <div class="row">
             <label>Kiểu nối</label>
             <select id="cfg_joint_pattern" onchange="app.updateJointConfig()">
-              <option value="BALANCED" selected>Chia cân đối hai đầu</option>
-              <option value="DEFAULT">Dồn đoạn lẻ về cuối</option>
+              <option value="EQUAL" selected>Chia đều (mặc định)</option>
+              <option value="DEFAULT">Dồn cuối</option>
+              <option value="BALANCED">Chia cân đối (Balanced)</option>
 
               <option value="BRICK">So le (Brick)</option>
               <option value="RANDOM">Ngẫu nhiên</option>

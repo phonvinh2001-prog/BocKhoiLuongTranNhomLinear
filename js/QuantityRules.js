@@ -1,9 +1,23 @@
 // Pure quantity rules. Lengths in metres; no DOM or shared application state.
 export const EPS = 1e-8;
-export function distribute(start, end, step, edge = 0.15, threshold = 0.3) {
+// Quy tắc đã chốt với Phồn ngày 26/12/2026 (xem "Đặc tả logic bóc khối lượng trần nhôm Linear").
+export const RULES = Object.freeze({
+  edge: 0.1,          // e: đầu tuyến tới xương/ty đầu tiên
+  threshold: 0.3,     // t: hở cuối lớn hơn mức này thì thêm 1 xương/ty
+  kerf: 0.003,        // k: mạch cưa
+  maxL: 7.0,          // Lmax: thanh nhôm dài nhất nhà máy làm
+  minCut: 0.2,        // Lmin: đoạn thanh ngắn nhất
+  roundTo: 0.01,      // làm tròn lên chiều dài đặt thanh
+  spare: 1,           // +1 thanh dự phòng mỗi nhóm chiều dài
+  waste: 0.03,        // hao hụt xương, ty, V góc
+  hangerMaxGap: 1.2,  // hai ty liền nhau cách hơn mức này thì thêm 1 ty
+  rodDefault: 1.0,    // Lty mặc định khi chưa có cao độ (số tạm)
+  trimOverlap: 0.005, // a: chồng mí V góc tại mối nối
+});
+export function distribute(start, end, step, edge = RULES.edge, threshold = RULES.threshold) {
   if (![start,end,step,edge,threshold].every(Number.isFinite) || end <= start || step <= 0 || edge < 0) throw new Error('Khoảng rải không hợp lệ');
   const span = end - start;
-  if (span < 2 * edge-EPS) throw new Error('Khoảng bố trí nhỏ hơn hai khoảng biên 150 mm');
+  if (span < 2 * edge-EPS) throw new Error('Khoảng bố trí nhỏ hơn hai khoảng biên '+Math.round(edge*1000)+' mm');
   const out = [];
   for(let x=start+edge; x <= end-edge+EPS; x+=step) out.push(x);
   if(end-out.at(-1) > threshold+EPS) out.push(end-edge);
@@ -17,7 +31,7 @@ export function splitRun(length, stock) {
   if(remaining>EPS) pieces.push(remaining);
   return pieces;
 }
-export function packCuts(lengths, stock, kerf = 0.005) {
+export function packCuts(lengths, stock, kerf = RULES.kerf) {
   if(!Number.isFinite(stock)||stock<=0||!Number.isFinite(kerf)||kerf<0) throw new Error('Quy cách cắt không hợp lệ');
   if(lengths.some(x=>!Number.isFinite(x)||x<=0||x>stock+EPS)) throw new Error('Đoạn cắt vượt chiều dài cây hoặc không hợp lệ');
   let bars=[];
@@ -38,15 +52,66 @@ export function packCuts(lengths, stock, kerf = 0.005) {
   }
   return {stock, bars,optimal,method:optimal?'PROVEN':'HEURISTIC', count:bars.length, used:lengths.reduce((s,x)=>s+x,0), purchased:bars.length*stock, remainder:bars.reduce((s,b)=>s+Math.max(0,b.remaining),0), kerf:bars.reduce((s,b)=>s+b.kerf,0)};
 }
-export function structureForRuns(runs, step, stock, edge=0.15, threshold=0.3) {
+export function structureForRuns(runs, step, stock, edge=RULES.edge, threshold=RULES.threshold, maxGap=RULES.hangerMaxGap) {
   return runs.map(run=>{
     const pieces=splitRun(run.len,stock);
     let cursor=0;
     const joints=pieces.slice(0,-1).map(len=>(cursor+=len));
-    const regular=distribute(0,run.len,step,edge,threshold);
-    const hangers=[...regular,...joints].sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x-a[i-1])>EPS);
-    return {...run,pieces,joints,hangers};
+    const {positions:hangers,warnings}=hangersWithJoints(run.len,step,joints,edge,threshold,maxGap);
+    return {...run,pieces,joints,hangers,warnings};
   });
+}
+// Bố trí dãy thanh theo trục V: n dãy, phần hở r chia đều hai bên (V góc che), trả về mép đầu mỗi dãy.
+export function layoutStrips(v0, v1, pW, gW) {
+  const W=v1-v0,M=pW+gW;
+  if(!(W>0)||!(pW>0)||!(gW>=0))throw new Error('Kích thước rải thanh không hợp lệ');
+  const n=Math.floor((W+gW)/M+EPS);
+  if(n<1)return {n:0,r:W,starts:[]};
+  const r=W-(n*pW+(n-1)*gW);
+  return {n,r,starts:Array.from({length:n},(_,i)=>v0+r/2+i*M)};
+}
+// Chia đều tuyến dài hơn Lmax thành m = ceil(L/Lmax) đoạn bằng nhau.
+export function splitEqual(len, maxL) {
+  if(!Number.isFinite(len)||len<=0||!Number.isFinite(maxL)||maxL<=0)throw new Error('Chiều dài chia không hợp lệ');
+  const m=Math.max(1,Math.ceil(len/maxL-EPS));
+  return Array(m).fill(len/m);
+}
+// Ty thường theo quy tắc biên, rồi dời ty gần nhất (chưa bị dời) về mỗi mối nối xương.
+export function hangersWithJoints(len, step, joints=[], edge=RULES.edge, threshold=RULES.threshold, maxGap=RULES.hangerMaxGap) {
+  const base=distribute(0,len,step,edge,threshold).map(x=>({x,moved:false}));
+  for(const j of joints){
+    if(j<=EPS||j>=len-EPS)continue;
+    let best=null;
+    for(const h of base)if(!h.moved&&(!best||Math.abs(h.x-j)<Math.abs(best.x-j)-EPS))best=h;
+    if(best){best.x=j;best.moved=true;}else base.push({x:j,moved:true});
+  }
+  let positions=base.map(h=>h.x).sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x-a[i-1])>EPS);
+  const warnings=[];const extra=[];
+  for(let i=1;i<positions.length;i++)if(positions[i]-positions[i-1]>maxGap+EPS)extra.push((positions[i]+positions[i-1])/2);
+  if(extra.length){warnings.push('Sau khi dời ty về mối nối xương có nhịp ty dài hơn '+Math.round(maxGap*1000)+' mm; đã thêm '+extra.length+' ty ở giữa');positions=[...positions,...extra].sort((a,b)=>a-b);}
+  return {positions,warnings};
+}
+// Chia một cạnh V góc thành các đoạn theo cây, hai đoạn liền nhau chồng mí một đoạn overlap.
+export function splitWithOverlap(len, stock, overlap=RULES.trimOverlap) {
+  if(!Number.isFinite(len)||len<=0||!Number.isFinite(stock)||stock<=overlap)throw new Error('Quy cách V góc không hợp lệ');
+  if(len<=stock+EPS)return [len];
+  const q=Math.ceil((len-overlap)/(stock-overlap)-EPS);
+  const last=len-(q-1)*(stock-overlap);
+  return [...Array(q-1).fill(stock),last];
+}
+// Số cây ty: mỗi cây cắt p ty dài Lty; ty cuối mỗi cây được ngắn hơn đúng phần mạch cưa.
+export function rodBars(count, length, stock, kerf=RULES.kerf, waste=RULES.waste) {
+  if(!(length>0)||!(stock>0))throw new Error('Quy cách ty không hợp lệ');
+  if(length>stock+EPS)return null;
+  const perBar=Math.floor(stock/length+EPS);
+  const bars=Math.ceil(count/perBar-EPS);
+  return {perBar,bars,purchase:Math.ceil(bars*(1+waste)-EPS),shortest:perBar>1?length-(perBar-1)*kerf:length};
+}
+// Bảng đặt thanh: làm tròn lên roundTo, gom theo chiều dài, cộng dự phòng mỗi nhóm.
+export function orderBars(lengths, roundTo=RULES.roundTo, spare=RULES.spare) {
+  const groups=new Map();
+  for(const l of lengths){const r=Math.round(Math.ceil(l/roundTo-1e-6)*roundTo*1e6)/1e6;groups.set(r,(groups.get(r)||0)+1);}
+  return [...groups.entries()].sort((a,b)=>b[0]-a[0]).map(([length,installed])=>({length,installed,order:installed+spare}));
 }
 export function csvText(rows) {
   const cell=x=>{let s=String(x??'');if(/^[=+@-]/.test(s)&&!/^-[\d.]+$/.test(s))s="'"+s;return /[",\r\n]/.test(s)?'"'+s.replaceAll('"','""')+'"':s;};

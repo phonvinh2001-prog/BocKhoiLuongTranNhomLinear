@@ -8,6 +8,8 @@ import WorkspaceUI from "./WorkspaceUI.js";
 import OutlineController from './OutlineController.js';
 import PlanController from './PlanController.js';
 import CadController from "./CadController.js";
+import QuickPlanUI from "./QuickPlanUI.js";
+import MobileLayout from "./MobileLayout.js";
 
 console.log("🏗️ System Init: Loading ALU-MASTER v17 Modules...");
 
@@ -48,6 +50,8 @@ if (app) {
     app.plan = new PlanController(app.cad);
     app.outline = new OutlineController(app.plan);
     app.productLibraryUI=new ProductLibraryUI(app);
+    try { app.quickPlan = new QuickPlanUI(app, app.cad, window.workspaceUI); } catch (e) { console.error('⚠️ QuickPlan Init Failed:', e); }
+    try { window.mobileLayout = new MobileLayout(app, window.workspaceUI); } catch (e) { console.error('⚠️ Mobile layout Init Failed:', e); }
     const loader = document.getElementById("app-loader");
     if (loader) loader.style.display = "none";
   }, 200);

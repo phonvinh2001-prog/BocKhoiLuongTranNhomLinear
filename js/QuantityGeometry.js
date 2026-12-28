@@ -1,4 +1,5 @@
 import {regionIntervals} from './PlanGeometry.js';
+import {RULES} from './QuantityRules.js';
 export function installedPanelArea(points,holes,strips,wallGap=0){
  const vertical=strips[0]?.isVert,axis=p=>vertical?p.x:p.y;
  const events=[...points.map(axis),...holes.flatMap(h=>h.type==='circle'?[axis(h.center)-h.radius,axis(h.center)+h.radius]:h.points.map(axis))];
@@ -19,10 +20,10 @@ export function supplementalRuns(points,holes,vertical,existing){
  for(const ring of rings){let signed=0;ring.points.forEach((p,i)=>{const q=ring.points[(i+1)%ring.points.length];signed+=p.x*q.y-q.x*p.y;});const orient=Math.sign(signed)*ring.inside;
  ring.points.forEach((p,i)=>{const q=ring.points[(i+1)%ring.points.length],dx=q.x-p.x,dy=q.y-p.y;
  if(vertical?Math.abs(dx)>1e-8:Math.abs(dy)>1e-8)return;
- const boundary=vertical?p.x:p.y,dir=vertical?-Math.sign(dy)*orient:Math.sign(dx)*orient,pos=boundary+dir*.15;
+ const boundary=vertical?p.x:p.y,dir=vertical?-Math.sign(dy)*orient:Math.sign(dx)*orient,pos=boundary+dir*RULES.edge;
  const lo=vertical?Math.min(p.y,q.y):Math.min(p.x,q.x),hi=vertical?Math.max(p.y,q.y):Math.max(p.x,q.x);
  const breaks=[lo,hi,...existing.flatMap(r=>[r.start,r.end]).filter(v=>v>lo&&v<hi)].sort((a,b)=>a-b);
- for(let k=1;k<breaks.length;k++){const a=breaks[k-1],b=breaks[k],mid=(a+b)/2;const nearest=existing.filter(r=>r.start<=mid&&r.end>=mid&&(r.pos-boundary)*dir>1e-8).map(r=>(r.pos-boundary)*dir);if(nearest.length&&Math.min(...nearest)<=.3+1e-8)continue;
+ for(let k=1;k<breaks.length;k++){const a=breaks[k-1],b=breaks[k],mid=(a+b)/2;const nearest=existing.filter(r=>r.start<=mid&&r.end>=mid&&(r.pos-boundary)*dir>1e-8).map(r=>(r.pos-boundary)*dir);if(nearest.length&&Math.min(...nearest)<=RULES.threshold+1e-8)continue;
  for(const s of regionIntervals(points,holes,pos,vertical,'STRUCTURE')){const start=Math.max(a,s.start),end=Math.min(b,s.end);if(end-start>=.3-1e-8)runs.push({pos,start,end});else if(end-start>1e-8)short.push({pos,start,end});}}
  });}
  runs.short=short;return runs;

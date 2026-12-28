@@ -15,10 +15,10 @@ test('P118: bảng kê có đủ chiều dài nhôm, xương, ty, V-góc',()=>{
   const {app}=withV(),m=app.calculateBOQData(),rows=app.boqRows(m,'P');
   assert.deepEqual(cut(rows,'Thanh ').sort((a,b)=>b[0]-a[0]),[[2895,22],[2670,1],[1325,22]]);
   near(m.panels.orderArea,95.51*.118);near(m.ceilingArea,11.23205);
-  assert.deepEqual(cut(rows,'Xương'),[[5310,2],[2690,3],[2620,1],[2570,1]]);
+  assert.deepEqual(cut(rows,'Xương'),[[5310,3],[2690,2],[2570,1]]);
   assert.deepEqual(cut(rows,'V-góc'),[[5190,1],[2670,1],[2620,1],[2570,1],[1570,1],[1325,1],[200,1],[120,2],[25,1]]);
-  assert.equal(m.trims.bars,6);assert.equal(m.carriers.bars,9);assert.equal(m.hangers.total,34);
-  assert.deepEqual(rows.find(r=>r[1]==='Ty treo').slice(3,5),[500,34]);
+  assert.equal(m.trims.bars,6);assert.equal(m.carriers.bars,9);assert.equal(m.hangers.total,30);
+  assert.deepEqual(rows.find(r=>r[1]==='Ty treo').slice(3,5),[500,30]);
   assert.ok(!m.warnings.some(w=>w.includes('xẻ dọc')));
 });
 test('tổng các đoạn trong bảng kê bằng tổng mét lắp',()=>{const {app}=withV(),m=app.calculateBOQData(),rows=app.boqRows(m,'P');for(const n of ['Xương','V-góc'])near(cut(rows,n).reduce((s,[l,q])=>s+l*q/1000,0),Number(rows.find(r=>r[1]===n&&r[2]==='Mét lắp')[4]),1e-3);});
@@ -49,8 +49,8 @@ test('dài ty sơ bộ được đánh dấu, xác nhận thì hết',()=>{
   assert.ok(m.warnings.some(w=>w.includes('SƠ BỘ')));assert.equal(rows.find(r=>r[1]==='Ty ren')[7],'SƠ BỘ');assert.equal(draft.app.purchaseSummary(rows).find(r=>r[0]==='Ty ren')[5],'SƠ BỘ');
   const ok=withV({cfg_rodStatus:'CONFIRMED'}).app,n=ok.calculateBOQData();assert.ok(!n.warnings.some(w=>w.includes('SƠ BỘ')));assert.equal(ok.boqRows(n,'P').find(r=>r[1]==='Ty ren')[7],'EXACT');
 });
-test('cảnh báo thanh biên phải xẻ dọc',()=>{
-  const m=fixture({points:rect(0,0,3.02,3),inputs:{cfg_pW:'118',cfg_gW:'0'}}).app.calculateBOQData();assert.ok(m.warnings.some(w=>w.includes('phải xẻ dọc còn khoảng')),m.warnings.join('|'));
+test('hở biên lớn hơn khe thanh thì cảnh báo V góc phải che (không tự thêm thanh xẻ)',()=>{
+  const f=fixture({points:rect(0,0,3.02,3),inputs:{cfg_pW:'118',cfg_gW:'0'}}),m=f.app.calculateBOQData();assert.equal(f.app.state.strips.length,25);assert.ok(m.warnings.some(w=>w.includes('Phần hở biên mỗi bên 35 mm')),m.warnings.join('|'));
 });
 test('thư viện cũ nhận mẫu P118 một lần, không ghi đè và không thêm lại khi đã xóa',()=>{
   const {app}=fixture(),store={USER_PRESETS:JSON.stringify([{name:'C85',pW:85,gW:15,maxL:6}])};

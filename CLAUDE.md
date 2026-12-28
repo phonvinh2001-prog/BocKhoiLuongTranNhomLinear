@@ -19,14 +19,20 @@ Thêm file kiểm tra mới thì khai báo ở cả `package.json` và `.github/
 - Xương 3 m/cây, bước thông thường 1 m. Ty bán theo cây 3 m.
 - Thiếu dài ty thì lấy số sơ bộ, ghi rõ "SƠ BỘ", hỏi khách rồi sửa sau cùng.
 - Bảng kê phải có chiều dài thanh nhôm, xương, ty treo và V góc.
+- Rải thanh: n = floor((W + khe) / (bản rộng + khe)); phần hở chia đều hai bên, V góc che (26/12/2026).
+- Thanh nhôm làm tròn lên 10 mm, +1 thanh dự phòng cho mỗi nhóm chiều dài; dài hơn Lmax thì chia đều (mặc định), so le hoặc theo đường chỉ định; đoạn ngắn nhất 200 mm (26/12 và 28/12/2026).
+- Xương và ty cách đầu 100 mm cho mọi sản phẩm; hở cuối trên 300 mm thì bù; ty gần nhất dời về mối nối xương, nhịp ty quá 1200 mm thì thêm ty (26/12 và 28/12/2026).
+- V góc cây 3 m, chồng mí 5 mm; mạch cưa 3 mm; hao hụt 3% cho xương, ty, V góc (26/12/2026).
+- Phụ kiện nhỏ (nở, móc, ecu) đếm theo số điểm ty (28/12/2026).
+- Quy tắc chi tiết cho M175 và trần dạng ô: Claude Doc "Quy tắc bóc khối lượng trần nhôm và kế hoạch công cụ bóc nhanh" (28/12/2026), chưa có trong code.
 
 ## Quy tắc đang dùng trong code, chủ dự án chưa xác nhận riêng
 
-- Xương và ty cách đầu 150 mm; hở cuối trên 300 mm thì bù; thêm ty tại mối nối xương.
 - Khấc/cột hẹp dưới 300 mm không sinh xương, chỉ cảnh báo.
-- Dự phòng tính một lần trên tổng dài, mua bằng cây dài nhất. Ty ren không trừ mạch cắt.
+- Cạnh lõm không có xương trong 300 mm thì thêm xương cục bộ cách cạnh 100 mm.
+- Xương, ty, V góc: dự phòng % tính một lần trên tổng dài, mua bằng cây dài nhất. Ty ren không trừ mạch cắt.
 - Nhiều phòng: gộp cắt chung theo sản phẩm, màu, quy cách.
-- Hệ số phụ kiện (nở, móc, ecu) là số mẫu, chưa đối chiếu catalogue.
+- Hệ số phụ kiện theo bộ sản phẩm là số mẫu, chưa đối chiếu catalogue.
 
 ## Bản đồ code
 
@@ -41,6 +47,7 @@ Thêm file kiểm tra mới thì khai báo ở cả `package.json` và `.github/
 | `js/DrawingInput.js`, `DxfInput.js`, `DxfDetect.js` | Nhập ảnh, PDF, DXF; nhận biên DXF |
 | `js/CadController.js`, `PlanController.js` | Lệnh vẽ, vùng, hoàn tác |
 | `js/WorkspaceUI.js` | Bảng kết quả, bố cục |
+| `js/QuickPlan.js`, `QuickPlanUI.js`, `MobileLayout.js` | Nhập mặt bằng theo cạnh, bố cục điện thoại |
 
 Chi tiết: `docs/QS20.md`, `docs/QS21.md`.
 

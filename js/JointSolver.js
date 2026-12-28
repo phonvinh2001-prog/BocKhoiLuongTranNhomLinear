@@ -2,9 +2,11 @@
 // [CÔNG DỤNG] Xử lý thuật toán chia tấm (Joint/Splicing Logic)
 // [PHẠM VI] Tính toán vị trí điểm nối dựa trên: Khổ nhôm MaxL, Điểm ghim (Manual), và Quy luật (Pattern)
 
+import { splitEqual, RULES } from './QuantityRules.js';
+
 export class JointSolver {
   constructor() {
-    this.DEFAULT_MAX_L = 6.0;
+    this.DEFAULT_MAX_L = RULES.maxL;
   }
 
   /**
@@ -19,7 +21,7 @@ export class JointSolver {
     if(!Number.isFinite(totalLen)||totalLen<=0||!Number.isFinite(maxL)||maxL<=0||!Number.isFinite(minCut)||minCut<0||minCut>maxL)throw new Error('Quy cách chia tấm không hợp lệ');
     const {
       manualJoints = [],
-      pattern = "DEFAULT",
+      pattern = "EQUAL",
       patternShift = 0.5,
       rowId = 0,
     } = config;
@@ -57,7 +59,7 @@ export class JointSolver {
       let subPieces = this.subdivideSegment(
         seg.len,
         maxL,
-        applyPattern ? pattern : "DEFAULT",
+        applyPattern ? pattern : "EQUAL",
         rowId,
         patternShift,
         minCut,
@@ -74,6 +76,9 @@ export class JointSolver {
     if (len <= maxL) return [len];
 
     let pieces = [];
+
+    // Chia đều (mặc định, chốt 26/12/2026): m = ceil(L/Lmax) đoạn bằng nhau
+    if (pattern === "EQUAL") return splitEqual(len, maxL);
 
     // Thuật toán: Chia cân bằng (Cắt 2 đầu, giữ nguyên các tấm giữa)
     if (pattern === "BALANCED" && len / maxL - Math.floor(len / maxL + 1e-9) > 1e-9) {

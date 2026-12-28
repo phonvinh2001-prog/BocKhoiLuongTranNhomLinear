@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [22.0.0] - 2026-12-28
+
+### Changed
+
+- Gộp nhánh QS19–QS21 với nhánh v18.6–v18.8 thành một bản.
+- Xương/ty cách đầu 100 mm cho mọi sản phẩm; rải thanh theo n = floor((W + khe) / bước), phần hở hai bên do V góc che.
+- Thanh nhôm làm tròn lên 10 mm và +1 thanh dự phòng cho mỗi nhóm chiều dài trong phiếu đặt hàng.
+- V góc chồng mí 5 mm tại mối nối; mạch cưa xương và V góc 3 mm.
+- Thiếu dài ty thì dùng số tạm 1000 mm, ghi SƠ BỘ.
+
 ## [21.2.0] - 2026-12-18
 
 ### Fixed
@@ -44,6 +54,34 @@ All notable changes to this project will be documented in this file.
 - Trạng thái dài ty "Sơ bộ / Khách đã xác nhận", hiện trong bảng, CSV, Excel và cảnh báo.
 - Mẫu P118 (118 mm, khe 0); cảnh báo khi thanh biên phải xẻ dọc.
 - Chặn vẽ trên ảnh/PDF chưa chỉnh tỷ lệ.
+
+## [18.8.0] - 2026-12-26
+
+### Fixed
+
+- Điện thoại: chạm ô số chọn sẵn giá trị cũ; bảng khối lượng không cần vuốt ngang để thấy cột Số lượng.
+
+## [18.7.0] - 2026-12-26
+
+### Added
+
+- Nhập mặt bằng theo cạnh (`js/QuickPlan.js`, `js/QuickPlanUI.js`) cho điện thoại, không cần lệnh CAD.
+- Bố cục điện thoại và kéo/chụm bản vẽ (`js/MobileLayout.js`, `css/mobile.css`).
+- `tests/quick-plan.test.mjs`.
+
+### Fixed
+
+- Tab Đặt mua hiện dòng đặt sản xuất thanh.
+
+## [18.6.0] - 2026-12-26
+
+### Changed
+
+- Quy tắc bóc khối lượng theo tham số chốt 26/12/2026: biên 100 mm, mạch cưa 3 mm, Lmax 7 m, chia đều mặc định, rải thanh chia đều phần hở hai bên, không trừ khe tường, ty dời về mối nối xương, làm tròn thanh 10 mm + 1 dự phòng mỗi nhóm, V góc chồng mí 5 mm, ty số tạm 1000 mm khi thiếu cao độ.
+
+### Added
+
+- `tests/spec-26-12.test.mjs`: hai ví dụ số của bản đặc tả làm test hồi quy.
 
 ## [2026-01-26]
 
