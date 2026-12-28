@@ -1,3 +1,8 @@
+import {updateProduct,mergeProducts,productIndex,createProduct} from './ProductEditing.js';
+import {panelPurchase} from './PanelPurchase.js';
+import {DEFAULT_SUPPLY} from './ProductRules.js';
+import {CALCULATION_VERSION,calculationKey,currentResult} from './CalculationVersion.js';
+import {panelRows,supplementalRuns,installedPanelArea} from './QuantityGeometry.js';
 /* 
 [FILE: ENGINE.JS] - LÕI TÍNH TOÁN TRẦN NHÔM LINEAR
 ============================================================
@@ -35,10 +40,21 @@ import PreviewRenderer from "./PreviewRenderer.js"; // Nhập renderer cho previ
 import { CAD_UTILS } from "./CADParser.js";
 import { JointSolver } from "./JointSolver.js";
 
-import { distribute, splitRun, packCuts, structureForRuns, csvText, escapeHTML } from './QuantityRules.js';
+import { distribute, splitRun, packCuts, structureForRuns, csvText, escapeHTML, RULES, layoutStrips, hangersWithJoints, splitWithOverlap, rodBars, orderBars } from './QuantityRules.js';
 import { xlsxBytes, layoutDXF } from './ExportFormats.js';
-import {netArea,ringArea,openingsError,regionIntervals} from './PlanGeometry.js';
+import {orderPlan,orderRows,orderCutRows,ROD_KERF} from './OrderPlan.js';
+import {bandIntervals,netArea,ringArea,openingsError,regionIntervals} from './PlanGeometry.js';
 import { validateProject } from './ProjectData.js';
+// Tấm P118 rải khít: khổ 118 mm, khe 0.
+const P118_PRESET = { name: "P118", pW: 118, gW: 0, maxL: 7.0, color: "#EAD7B7" };
+
+// The factory cuts to order, usually up to 7 m. Built-in products still at the old 6 m are raised once.
+const BUILTIN = { P118: [118, 0], C85: [85, 15], G200: [200, 20] };
+const untouched = (p) => !p.rules && p.maxL === 6 && BUILTIN[p.name]?.[0] === p.pW && BUILTIN[p.name][1] === p.gW;
+const raiseBuiltin = (presets) => presets.map((p) => (untouched(p) ? { ...p, maxL: 7 } : p));
+// Work saved before 21.1 has no supply setting, or the untouched 21.0 one (merged 3.5-6 m blanks).
+const beforeCutToLength = (inputs) => !!inputs && (!inputs.cfg_supply || (inputs.cfg_supply === "MERGE" && Number(inputs.cfg_supplyMin) === 3.5 && Number(inputs.cfg_supplyMax) === 6));
+
 export default class Engine {
   constructor() {
     this.cvs = document.getElementById("cvs");
@@ -102,7 +118,7 @@ export default class Engine {
     this.jointSolver = new JointSolver();
     // Default Joint Config
     this.state.jointConfig = {
-      pattern: "DEFAULT", // DEFAULT, GRID, BRICK, RANDOM
+      pattern: "EQUAL", // EQUAL (chia đều), BRICK (so le), BALANCED, DEFAULT, RANDOM
       patternShift: 0.5,
     };
     // Initialize in PRESET mode (this will hide CMD bar)
@@ -296,11 +312,28 @@ export default class Engine {
     if (!presets) {
       // Khởi tạo danh sách mặc định
       presets = [
-        { name: "C85", pW: 85, gW: 15, maxL: 6.0, color: "#E3F2FD" },
+        { name: "C85", pW: 85, gW: 15, maxL: 7.0, color: "#E3F2FD" },
         { name: "U-Baffle", pW: 200, gW: 50, maxL: 4.0, color: "#FFF3E0" },
-        { name: "G200", pW: 200, gW: 20, maxL: 6.0, color: "#F3E5F5" },
+        { name: "G200", pW: 200, gW: 20, maxL: 7.0, color: "#F3E5F5" },
+        { ...P118_PRESET },
       ];
       saveToStorage("USER_PRESETS", presets);
+      saveToStorage("PRESET_P118_ADDED", true);
+    } else {
+      // Nhà máy cắt theo yêu cầu, thường tối đa 7 m: nâng một lần các mẫu có sẵn còn nguyên mức 6 m.
+      if (!loadFromStorage("PRESET_MAX7")) {
+        presets = raiseBuiltin(presets);
+        saveToStorage("USER_PRESETS", presets);
+      }
+    }
+    saveToStorage("PRESET_MAX7", true);
+    if (!loadFromStorage("PRESET_P118_ADDED")) {
+      // Thêm một lần cho thư viện đã có; người dùng xóa thì không thêm lại.
+      if (!presets.some((p) => /^P118\b/i.test(p.name))) {
+        presets = [...presets, { ...P118_PRESET }];
+        saveToStorage("USER_PRESETS", presets);
+      }
+      saveToStorage("PRESET_P118_ADDED", true);
     }
     this.userPresets = presets;
     this.updatePresetDropdown();
@@ -326,6 +359,8 @@ export default class Engine {
       document.getElementById("cfg_pW").value = this.currentPreset.pW;
       document.getElementById("cfg_gW").value = this.currentPreset.gW;
       document.getElementById("cfg_maxL").value = this.currentPreset.maxL;
+      const r=this.currentPreset.rules;if(r)for(const [id,key] of [['cfg_carrierL','carrierStockMm'],['cfg_rodStock','rodStockMm'],['cfg_cX','carrierStepMm'],['cfg_tY','hangerStepMm']])document.getElementById(id).value=String(r[key]/1000);
+      const supply=document.getElementById('cfg_supply');if(supply)supply.value=r?.panelSupply?'RULES':'EXACT';
       this.calculate();
       this.autoSave();
       // Có thể thêm màu sắc nếu cần
@@ -335,21 +370,13 @@ export default class Engine {
   }
 
   openPresetModal() {
-    this.renderPresetList();
-    // [FIX] Use classList to show modal (override CSS !important)
-    document.getElementById("presetModal").classList.remove("hidden");
+    this.renderPresetList();const index=productIndex(this.userPresets,this.currentPreset);
+    if(index>=0)this.editPreset(index);else this.startNewPreset();
+    document.getElementById('presetModal').classList.remove('hidden');
   }
-
-  renderPresetList() {
-    const list = document.getElementById("presetList");
-    list.innerHTML = "";
-    this.userPresets.forEach((p, i) => {
-      const div = document.createElement("div");
-      div.style = "margin: 5px 0; padding: 5px; border: 1px solid #ccc;";
-      div.innerHTML = `${escapeHTML(p.name)} - ${p.pW}mm x ${p.gW}mm <button onclick="app.deletePreset(${i})">Xóa</button>`;
-      list.appendChild(div);
-    });
-  }
+  editPreset(index){const p=this.userPresets[index];if(!p)return;this.presetEditTarget=structuredClone(p);for(const [id,key] of [['newPresetName','name'],['newPresetPW','pW'],['newPresetGW','gW'],['newPresetMaxL','maxL'],['newPresetColor','color']])document.getElementById(id).value=p[key]??(key==='color'?'#E3F2FD':'');document.getElementById('preset_edit_title').textContent='Sửa mẫu: '+p.name;document.getElementById('preset_save_button').textContent='Lưu thay đổi';document.getElementById('preset_edit_status').textContent='';}
+  startNewPreset(){this.presetEditTarget=null;for(const id of ['newPresetName','newPresetPW','newPresetGW','newPresetMaxL'])document.getElementById(id).value='';document.getElementById('newPresetColor').value='#E3F2FD';document.getElementById('preset_edit_title').textContent='Tạo mẫu mới';document.getElementById('preset_save_button').textContent='Tạo mẫu';document.getElementById('preset_edit_status').textContent='';}
+  renderPresetList(){const list=document.getElementById('presetList');if(!list)return;list.replaceChildren();this.userPresets.forEach((p,i)=>{const row=document.createElement('div');row.className='preset-edit-row';const text=document.createElement('span');text.textContent=p.name+' · '+p.pW+' / '+p.gW+' mm · '+p.maxL+' m';row.append(text);for(const [label,fn] of [['Sửa',()=>this.editPreset(i)],['Xóa',()=>this.deletePreset(i)]]){const button=document.createElement('button');button.type='button';button.textContent=label;button.addEventListener('click',fn);row.append(button);}list.append(row);});}
 
   deletePreset(idx) {
     this.userPresets.splice(idx, 1);
@@ -885,9 +912,9 @@ export default class Engine {
 
     const pW = pW_mm / 1000; // Bản rộng tấm (m)
     const gW = this.getInputValue("cfg_gW", 0, 500, 0, true) / 1000; // Khe hở giữa tấm (m)
-    const wGap = this.getInputValue("cfg_wGap", 0, 500, 0, true) / 1000; // Khe hở tường (m)
+    // Quy tắc chốt 26/12/2026: không cắt ngắn thanh vì khe hở đầu (V góc che), nên không trừ khe tường.
 
-    const maxL = Math.min(this.getInputValue("cfg_maxL", 0.5, 12.0, 6.0, true), this.getInputValue("cfg_maxTrans", 0.5, 100, 12, true)); // Chiều dài nhôm tối đa (m)
+    const maxL = Math.min(this.getInputValue("cfg_maxL", 0.5, 12.0, RULES.maxL, true), this.getInputValue("cfg_maxTrans", 0.5, 100, 12, true)); // Chiều dài nhôm tối đa (m)
     if (!maxL || maxL <= 0)
       return this.showFeedback(
         "Lỗi: Chiều dài nhôm max không hợp lệ!",
@@ -920,20 +947,19 @@ export default class Engine {
     const start = isVert ? minX : minY;
     const end = isVert ? maxX : maxY;
 
-    // [LƯU Ý THỰC TẾ] Offset = dịch điểm khởi đầu rải để tấm không bị lệch về 1 bên
-    // Tránh tình huống: 1 bên có tấm 50mm, bên kia hở 150mm
-    let offset = ((end - start) % module) / 2;
-    if (offset < pW / 2) offset += module / 2;
+    // [QUY TẮC 26/12] n = floor((W + gW) / M) dãy, phần hở r chia đều hai bên, V góc che.
+    // Không thêm dãy vượt tường. Vùng không chữ nhật: bỏ dãy có đường tâm không cắt vùng.
+    const layout = layoutStrips(start, end, pW, gW);
+    this.state.stripLayout = { n: layout.n, sideGap: layout.r / 2 };
 
-    // [VÒNG LẶP] Rải tấm: Từ start đến end, mỗi lần cách "module"
-    for (let pos = start - module + offset; pos < end; pos += module) {
-      const center = pos + pW / 2; // Tâm tấm (dùng để bắn tia tìm cắt với tường)
-      const segs = this.rayCast(center, isVert); // Bắn tia từ tâm tấm, tìm đoạn giao với tường
+    for (const pos of layout.starts) {
+      // Chiều dài lấy theo cả bề rộng thanh: cạnh xiên/góc lõm phải đủ đến mép xa nhất.
+      const segs = bandIntervals(this.state.points,this.state.openings||[],pos,pos+pW,isVert);
 
       // [THI CÔNG] Xử lý từng đoạn tấm: nếu phòng có cột/hộc giữa, sẽ có multiple segs
       segs.forEach((seg) => {
         // [BÓC TÁCH] Chiều dài hữu ích của đoạn = (điểm cuối - điểm đầu) - 2 lần khe tường
-        let runLen = seg.end - seg.start - wGap * 2;
+        let runLen = seg.end - seg.start;
         if (runLen > 0.01) {
           // [REFACTORED] DÙNG JOINT SOLVER ĐỂ TÍNH TOÁN CẮT TẤM
 
@@ -985,9 +1011,8 @@ export default class Engine {
           // [SỬA LỖI 3] Áp dụng offset cho điểm bắt đầu/kết thúc tấm (chỉ dùng wGap, bỏ SAFE_DIST)
           // [NGUYÊN NHÂN] Tấm trần cần sát viền, chỉ cách wGap hoặc offset của V-Góc
           // [THI CÔNG] SAFE_DIST (300mm) chỉ dùng cho kết cấu (xương/ty), không cho tấm
-          const minOffsetBoundary = wGap;
-          let adjustedStart = seg.start + minOffsetBoundary;
-          let adjustedEnd = seg.end - minOffsetBoundary;
+          let adjustedStart = seg.start;
+          let adjustedEnd = seg.end;
 
           // [SỬA LỖI 4] Điều chỉnh offset dựa trên loại viền tại 2 cạnh
           // [NGUYÊN NHÂN] V-Góc (25mm), Shadow (15mm), Fascia → độ dày khác nhau
@@ -1033,15 +1058,18 @@ export default class Engine {
     this.state.warnings=[];this.state.carriers=[];this.state.hangers=[];this.state.carrierJoints=[];
     const cX=this.getInputValue('cfg_cX',0.5,5,1),tY=this.getInputValue('cfg_tY',0.5,5,1),stock=this.getInputValue('cfg_carrierL',1,12,3);
     const vertical=!isPanelVert;
-    for(const pos of this.getLinearDistribution(vertical?minX:minY,vertical?maxX:maxY,cX)) {
-      for(const seg of this.rayCast(pos,vertical,'STRUCTURE')) {
+    const initial=this.getLinearDistribution(vertical?minX:minY,vertical?maxX:maxY,cX).flatMap(pos=>this.rayCast(pos,vertical,'STRUCTURE').map(seg=>({pos,...seg})));
+    const extra=supplementalRuns(this.state.points,this.state.openings||[],vertical,initial),all=[...initial,...extra];
+    if(extra.short.length)this.state.warnings.push(`Có ${extra.short.length} khấc/cột hẹp dưới 300 mm chưa có xương sát mép: kiểm tra đầu thanh tại đó`);
+    const merged=[];for(const r of all.sort((a,b)=>a.pos-b.pos||a.start-b.start)){const prev=merged.at(-1);if(prev&&Math.abs(prev.pos-r.pos)<1e-8&&r.start<=prev.end+1e-8)prev.end=Math.max(prev.end,r.end);else merged.push({...r});}
+    for(const {pos,...seg} of merged) {
         const len=seg.end-seg.start;if(len<=1e-8)continue;
         const run={x1:vertical?pos:seg.start,y1:vertical?seg.start:pos,x2:vertical?pos:seg.end,y2:vertical?seg.end:pos,len,pieces:splitRun(len,stock)};
         let cursor=0;run.joints=run.pieces.slice(0,-1).map(l=>(cursor+=l));
         const at=t=>({x:run.x1+(run.x2-run.x1)*t/len,y:run.y1+(run.y2-run.y1)*t/len});
-        const positions=[...this.getLinearDistribution(0,len,tY),...run.joints].sort((a,b)=>a-b).filter((x,i,a)=>!i||Math.abs(x-a[i-1])>1e-8);
+        if(len<0.3-1e-8){this.state.warnings.push('Nhịp nhỏ hơn 300 mm cần cấu tạo riêng');this.state.carriers.push(run);continue;}
+        const {positions,warnings}=hangersWithJoints(len,tY,run.joints);this.state.warnings.push(...warnings);
         positions.forEach(p=>this.state.hangers.push(at(p)));run.joints.forEach(p=>this.state.carrierJoints.push(at(p)));this.state.carriers.push(run);
-      }
     }
   }
 
@@ -1308,18 +1336,16 @@ export default class Engine {
   }
 
   // --- [MỚI] THUẬT TOÁN TỐI ƯU CẮT THANH (BIN PACKING ALGORITHM) ---
-  calculateOptimizedBars(segments, barLength, sawBladeWidth = 0.005) {
+  calculateOptimizedBars(segments, barLength, sawBladeWidth = RULES.kerf) {
     return packCuts(segments.flatMap(s=>splitRun(s,barLength)),barLength,sawBladeWidth).count;
   }
 
-  saveNewPreset() {
-    const name=document.getElementById('newPresetName').value.trim();
-    const pW=Number(document.getElementById('newPresetPW').value),gW=Number(document.getElementById('newPresetGW').value),maxL=Number(document.getElementById('newPresetMaxL').value);
-    if(!name||!Number.isFinite(pW)||pW<10||pW>1000||!Number.isFinite(gW)||gW<0||!Number.isFinite(maxL)||maxL<0.5||maxL>12)return this.showFeedback('Quy cách sản phẩm không hợp lệ','error');
-    this.userPresets.push({name,pW,gW,maxL,color:document.getElementById('newPresetColor').value});
-    saveToStorage('USER_PRESETS',this.userPresets);this.updatePresetDropdown();
-    document.getElementById('cfg_preset').value=String(this.userPresets.length-1);this.applyPreset();this.renderPresetList();
-    document.getElementById('presetModal').classList.add('hidden');this.showFeedback('Đã lưu mẫu sản phẩm','success');
+  saveNewPreset(){
+    try{if(this.plan?.status().busy)throw Error('Hoàn tất hoặc hủy lệnh vẽ trước khi lưu mẫu');const name=document.getElementById('newPresetName').value.trim(),pW=Number(document.getElementById('newPresetPW').value),gW=Number(document.getElementById('newPresetGW').value),maxL=Number(document.getElementById('newPresetMaxL').value),color=document.getElementById('newPresetColor').value;
+    for(const id of ['newPresetPW','newPresetGW','newPresetMaxL'])if(!document.getElementById(id).value.trim())throw Error('Nhập đầy đủ thông số mẫu');
+    const result=this.presetEditTarget?updateProduct(this.userPresets,productIndex(this.userPresets,this.presetEditTarget),{name,pW,gW,maxL,color}):createProduct(this.userPresets,{name,pW,gW,maxL,color});
+    localStorage.setItem('USER_PRESETS',JSON.stringify(result.products));this.userPresets=result.products;this.updatePresetDropdown();document.getElementById('cfg_preset').value=String(result.index);this.applyPreset();this.renderPresetList();this.editPreset(result.index);document.getElementById('preset_edit_status').textContent='Đã lưu mẫu và áp dụng cho vùng hiện tại';this.saveState();
+    }catch(e){document.getElementById('preset_edit_status').textContent='Chưa lưu: '+e.message;}
   }
 
   calculateBOQData(forceMode = null) {
@@ -1327,24 +1353,51 @@ export default class Engine {
     const waste=1+this.getInputValue('cfg_waste',0,50,3)/100;
     const stock=this.getInputValue('cfg_carrierL',1,12,3),rodStock=this.getInputValue('cfg_rodStock',0.5,12,3);
     const grossArea=ringArea(this.state.points),ceilingArea=this.getPolygonArea(),structureArea=netArea(this.state.points,this.state.openings||[],'STRUCTURE'),pW=this.getInputValue('cfg_pW',10,1000,100)/1000,gW=this.getInputValue('cfg_gW',0,500,0)/1000;
-    const panelGroups={};let panelLen=0,splices=0;
-    for(const s of this.state.strips){panelLen+=s.totalLen;splices+=s.splices||0;for(const p of s.pieces){const key=p.len.toFixed(3);panelGroups[key] ||= {qty:0,status:p.status};panelGroups[key].qty++;}}
+    const panelGroups={};let panelLen=0,splices=0;const pieceLens=[];
+    for(const s of this.state.strips){panelLen+=s.totalLen;splices+=s.splices||0;for(const p of s.pieces){pieceLens.push(p.len);const key=p.len.toFixed(3);panelGroups[key] ||= {qty:0,status:p.status};panelGroups[key].qty++;}}
+    const panelOrder=orderBars(pieceLens);
     const norm=mode==='NORM';if(norm){panelLen=ceilingArea/(pW+gW);}
     const carrierSegments=this.state.carriers.map(c=>c.len),carrierLen=norm?structureArea/this.getInputValue('cfg_cX',0.5,5,1):carrierSegments.reduce((a,b)=>a+b,0);
     const edgeLengths=type=>this.state.edges.filter(e=>e.type===type).map(e=>Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y));
-    const trim=type=>{const a=edgeLengths(type),n=a.reduce((s,l)=>s+l,0);return {totalLen:n.toFixed(3),bars:Math.ceil(this.calculateOptimizedBars(a,3)*waste)};};
+    const trim=type=>{const stock=(this.currentPreset?.rules?.[type==='WALL_V'?'wallStockMm':type==='SHADOW'?'shadowStockMm':'fasciaStockMm']||3000)/1000,a=edgeLengths(type),n=a.reduce((s,l)=>s+l,0),cuts=a.flatMap(l=>splitWithOverlap(l,stock)),plan=packCuts(cuts,stock);return {totalLen:n.toFixed(3),stock,plan:cuts.length?plan:null,bars:Math.ceil(plan.count*waste-1e-9),segments:a};};
     const hangers=norm?Math.ceil(structureArea/(this.getInputValue('cfg_cX',0.5,5,1)*this.getInputValue('cfg_tY',0.5,5,1))):this.state.hangers.length;
-    const length=this.getRodLength();const rodPlan=length===null||length>rodStock?null:packCuts(Array(hangers).fill(length),rodStock,0.005);
+    // Chưa có dài ty thì dùng số tạm RULES.rodDefault và ghi SƠ BỘ; ty ren không trừ mạch cưa (cây 3 m ra 3 ty 1 m).
+    const measured=this.getRodLength(),provisional=measured===null,length=provisional?RULES.rodDefault:measured;const rodPlan=length>rodStock?null:packCuts(Array(hangers).fill(length),rodStock,ROD_KERF);const rods=rodPlan;
     const carrierPlan=packCuts(carrierSegments.flatMap(l=>splitRun(l,stock)),stock);
-    const warnings=[...new Set(this.state.warnings||[])];if(length!==null&&length>rodStock)warnings.push('Ty lắp dài hơn cây ty; cần quy cách được duyệt, không tự nối');if(length===null)warnings.push('Thiếu cao độ neo/trần cùng mốc hoặc chiều dài ty lắp hợp lệ');
+    const warnings=[...new Set(this.state.warnings||[])];if(!rods)warnings.push('Ty lắp dài hơn cây ty; cần quy cách được duyệt, không tự nối');if(provisional)warnings.push('Ty dùng số tạm '+Math.round(RULES.rodDefault*1000)+' mm vì chưa có cao độ neo/trần; sửa khi có số đo');
     if(this.state.strips.some(s=>s.pieces.some(p=>p.status==='BAD')))warnings.push('Có đoạn dưới chiều dài cắt tối thiểu; cần kiểm tra');
     if(this.state.openings?.length)warnings.push('Có lỗ kỹ thuật: đã trừ theo phạm vi từng lỗ; xương/ty gia cường và viền cong quanh lỗ cần cấu tạo riêng');
+    const supply=this.panelSupply(),lengths={};for(const s of this.state.strips)for(const p of s.pieces){const mm=Math.ceil(p.len*1000-1e-7);lengths[mm]=(lengths[mm]||0)+1;}
+    let purchase=null;try{if(!norm)purchase=panelPurchase(this.state.strips,supply,(waste-1)*100);}catch(e){warnings.push('Không lập được phôi tấm: '+e.message);}
+    const ripped=this.rippedEdgeWidth(pW);if(!norm&&ripped!==null)warnings.push(`Thanh biên phải xẻ dọc còn khoảng ${Math.round(ripped*1000)} mm (bản rộng ${Math.round(pW*1000)} mm); hệ thanh không xẻ được cần chỉnh lại khe/biên`);
+    const side=this.state.stripLayout?.sideGap;if(!norm&&Number.isFinite(side)&&side>Math.max(gW,.02)+5e-4)warnings.push(`Phần hở biên mỗi bên ${Math.round(side*1000)} mm (lớn hơn khe thanh); V góc phải che được, nếu không cần thêm thanh xẻ dọc`);
+    const rodDraft=document.getElementById('cfg_rodStatus')?.value==='DRAFT';if(rodDraft&&length!==null)warnings.push(`Dài ty ${Math.round(length*1000)} mm là SƠ BỘ; cần hỏi khách xác nhận trước khi đặt hàng`);
+    const rules=this.currentPreset?.rules;if(!rules?.approved)warnings.push('Bộ sản phẩm chưa được duyệt; phụ kiện và cấp phôi cần xác nhận');
+    if(this.state.points.some((p,i)=>{const q=this.state.points[(i+1)%this.state.points.length];return Math.abs(p.x-q.x)>1e-8&&Math.abs(p.y-q.y)>1e-8;}))warnings.push('Biên xiên: chiều dài thanh lấy theo mép dài nhất; đầu thanh cần cắt xiên theo thực tế');
+    if(rules&&!rules.accessories.length)warnings.push('Chưa khai báo định mức phụ kiện trong bộ sản phẩm');
     if(norm)warnings.push('Định mức chỉ tham khảo; chi tiết thanh và nối lấy từ bố trí thực tế');
-    return {schemaVersion:1,mode,presetName:this.currentPreset?.name||'Tùy chỉnh',color:this.currentPreset?.color||'#E3F2FD',totalArea:ceilingArea.toFixed(3),ceilingArea,grossArea,openingArea:grossArea-ceilingArea,structureArea,openingDetails:(this.state.openings||[]).map(h=>({id:h.id,name:h.name,scope:h.scope,area:h.type==='circle'?Math.PI*h.radius*h.radius:ringArea(h.points)})),panelFaceArea:this.state.strips.reduce((n,s)=>n+s.totalLen*s.width,0),panelWidth:pW*1000,warnings,complete:!warnings.length,
-      carriers:{totalLen:carrierLen.toFixed(3),bars:Math.ceil((norm?Math.ceil(carrierLen/stock):carrierPlan.count)*waste),couplers:Math.ceil(this.state.carriers.reduce((n,c)=>n+splitRun(c.len,stock).length-1,0)*waste),stock,plan:carrierPlan},
-      trims:trim('WALL_V'),shadowTrims:trim('SHADOW'),fascia:{totalLen:edgeLengths('FASCIA').reduce((a,b)=>a+b,0).toFixed(3),segments:edgeLengths('FASCIA')},
-      hangers:{total:hangers,sets:Math.ceil(hangers*waste),tyRenBars:rodPlan?Math.ceil(rodPlan.count*waste):null,installedLength:length,stock:rodStock,plan:rodPlan,details:{tyRenMeters:length===null?null:(hangers*length).toFixed(3),noDan:Math.ceil(hangers*waste),ecuLongDen:Math.ceil(hangers*2*waste),mocTreoXuong:Math.ceil(hangers*waste)}},
-      panels:{groups:panelGroups,totalLen:panelLen.toFixed(3)},accessories:{splicer:Math.ceil(splices*waste)}};
+    return {schemaVersion:1,finish:(document.getElementById('cfg_finish')?.value||'').trim(),mode,reservePct:(waste-1)*100,productRules:rules||null,presetName:this.currentPreset?.name||'Tùy chỉnh',color:this.currentPreset?.color||'#E3F2FD',totalArea:ceilingArea.toFixed(3),ceilingArea,grossArea,openingArea:grossArea-ceilingArea,structureArea,openingDetails:(this.state.openings||[]).map(h=>({id:h.id,name:h.name,scope:h.scope,area:h.type==='circle'?Math.PI*h.radius*h.radius:ringArea(h.points)})),panelFaceArea:installedPanelArea(this.state.points,this.state.openings||[],this.state.strips,this.getInputValue('cfg_wGap',0,500,0)/1000),panelWidth:pW*1000,warnings,complete:!warnings.length,
+      carriers:{segments:norm?[]:carrierSegments,netCouplers:this.state.carrierJoints.length,totalLen:carrierLen.toFixed(3),bars:Math.ceil((norm?Math.ceil(carrierLen/stock):carrierPlan.count)*waste-1e-9),couplers:Math.ceil(this.state.carriers.reduce((n,c)=>n+splitRun(c.len,stock).length-1,0)*waste),stock,plan:norm?null:carrierPlan},
+      trims:trim('WALL_V'),shadowTrims:trim('SHADOW'),fascia:trim('FASCIA'),
+      hangers:{draft:rodDraft||provisional,provisional,total:hangers,sets:Math.ceil(hangers*waste),tyRenBars:rodPlan?Math.ceil(rodPlan.count*waste-1e-9):null,installedLength:length,stock:rodStock,plan:rodPlan,details:{tyRenMeters:length===null?null:(hangers*length).toFixed(3),noDan:Math.ceil(hangers*waste),ecuLongDen:Math.ceil(hangers*2*waste),mocTreoXuong:Math.ceil(hangers*waste)}},
+      supply,panels:{order:norm?[]:panelOrder,lengths:norm?{}:lengths,groups:norm?{}:panelGroups,totalLen:panelLen.toFixed(3),orderArea:panelLen*pW,purchase},accessories:{netSplicer:splices,splicer:Math.ceil(splices*waste)}};
+  }
+
+  // How aluminium bars are ordered: merged blanks, cut to the installed length, or one fixed length.
+  panelSupply() {
+    const base={...DEFAULT_SUPPLY,...(this.currentPreset?.rules?.panelSupply||{})},own=!!this.currentPreset?.rules?.panelSupply,chosen=document.getElementById('cfg_supply')?.value,mode=chosen==='RULES'&&!own?'EXACT':chosen,mm=(id,d)=>{const v=this.getInputValue(id,0.3,12,d/1000);return Math.round(v*1000);};
+    if(mode==='EXACT')return {...base,stockMode:'exact'};
+    if(mode==='FIXED')return {...base,stockMode:'fixed',fixedLength:mm('cfg_supplyFixed',base.fixedLength)};
+    if(mode==='MERGE'){const max=mm('cfg_supplyMax',base.maxLength);return {...base,stockMode:'custom',maxLength:max,minLength:Math.min(max,mm('cfg_supplyMin',base.minLength))};}
+    return base;
+  }
+
+  // Remaining width of the outer bars when the layout is wider than the room; null if none is ripped.
+  rippedEdgeWidth(pW) {
+    const strips=this.state.strips;if(!strips.length)return null;
+    const axis=p=>strips[0].isVert?p.x:p.y,lo=Math.min(...this.state.points.map(axis)),hi=Math.max(...this.state.points.map(axis));
+    const over=Math.max(lo-Math.min(...strips.map(s=>s.pos)),Math.max(...strips.map(s=>s.pos))+pW-hi);
+    return over>0.0005?pW-over:null;
   }
 
   getRodLength() {
@@ -1359,26 +1412,37 @@ export default class Engine {
   showBOQ() {
     if(!this.state.strips.length)return this.showFeedback('Chưa có vùng trần để tính','error');
     this.calculate();const m=this.calculateBOQData();
-    const rows=this.boqRows(m,document.getElementById('projectName')?.value||'Phòng hiện tại');
-    document.getElementById('boqContent').innerHTML='<p>Phương pháp: '+escapeHTML(m.mode)+' · Diện tích vùng: '+m.totalArea+' m² · Mặt nhôm: '+m.panelFaceArea.toFixed(3)+' m²</p>'+m.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<table class="qs-table">'+rows.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
+    const {order,install}=this.reportRows();
+    document.getElementById('boqContent').innerHTML='<p>Diện tích vùng: '+m.totalArea+' m² · Mặt nhôm: '+m.panelFaceArea.toFixed(3)+' m²</p>'+m.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<h3>Phiếu đặt hàng</h3>'+'<table class="qs-table">'+order.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>'+'<h3>Bảng kê lắp đặt</h3>'+'<table class="qs-table">'+install.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';
     document.getElementById('boqModal').classList.remove('hidden');
   }
 
   boqRows(m,zone) {
     const rows=[['Khu vực','Vật tư','Loại khối lượng','Chiều dài (mm)','Số lượng','ĐVT','Tổng dài (m)','Chế độ']];
-    const add=(name,kind,len,qty,unit,total='')=>rows.push([zone,name,kind,len,qty,unit,total,m.mode]);
+    const lengths=(name,list,unit)=>{const g=new Map();for(const l of list||[]){const mm=Math.round(l*1000);g.set(mm,(g.get(mm)||0)+1);}for(const [mm,n] of [...g].sort((a,b)=>b[0]-a[0]))add(name,'Đoạn lắp',mm,n,unit,(mm*n/1000).toFixed(3));};
+    const add=(name,kind,len,qty,unit,total='',mode=m.mode)=>{const ids={'Xương':'carrierSku','Ty ren':'rodSku','V-góc':'wallSku','Shadow':'shadowSku','Mặt dựng':'fasciaSku'};const sku=m.productRules?.[ids[name]];rows.push([zone,sku?name+' ['+sku+']':name,kind,len,qty,unit,total,mode]);};
     if(Number.isFinite(m.grossArea)){add('Diện tích trần bao','Diện tích','',m.grossArea.toFixed(3),'m²');for(const h of m.openingDetails||[])add('Lỗ: '+h.name+(h.scope==='PANEL'?' (chỉ tấm)':' (tấm/xương/ty)'),'Diện tích','',h.area.toFixed(3),'m²');add('Diện tích trần net','Diện tích','',m.ceilingArea.toFixed(3),'m²');}
+    if(m.mode==='NORM')add('Thanh '+m.presetName,'Mét định mức','',m.panels.totalLen,'m',m.panels.totalLen);
+    // Cắt đúng dài lắp: đặt sản xuất theo nhóm chiều dài (làm tròn 10 mm, +1 mỗi nhóm). Gộp phôi/cây cố định: phôi mua.
+    if(m.supply?.stockMode==='exact'||!m.panels.purchase)for(const g of m.panels.order||[])add('Thanh '+m.presetName+(m.productRules?' ['+m.productRules.sku+']':''),'Đặt sản xuất',Math.round(g.length*1000),g.order,'Thanh',(g.length*g.order).toFixed(3));
+    else for(const b of m.panels.purchase.purchase||[])add('Tấm '+m.presetName+(m.productRules?' ['+m.productRules.sku+']':''),'Cây mua',b.length,b.quantity,'Cây',(b.length*b.quantity/1000).toFixed(3));
     for(const [len,item] of Object.entries(m.panels.groups))add('Thanh '+m.presetName,'Đoạn lắp',Math.round(Number(len)*1000),item.qty,'Thanh',(Number(len)*item.qty).toFixed(3));
+    if(Number.isFinite(m.panels.orderArea))add('Thanh '+m.presetName+' (dài × bản rộng)','Diện tích','',m.panels.orderArea.toFixed(2),'m²');
+    lengths('Xương',m.carriers.segments,'Tuyến');
     add('Xương','Mét lắp','',m.carriers.totalLen,'m',m.carriers.totalLen);
     add('Xương','Cây mua',m.carriers.stock*1000,m.carriers.bars,'Cây',(m.carriers.bars*m.carriers.stock).toFixed(3));
-    add('Nối xương','Mua','',m.carriers.couplers,'Cái');
-    add('Ty treo','Điểm lắp',m.hangers.installedLength===null?'Chưa đủ cao độ':Math.round(m.hangers.installedLength*1000),m.hangers.total,'Ty',m.hangers.details.tyRenMeters??'Chưa đủ dữ liệu');
-    add('Ty ren','Cây mua',m.hangers.stock*1000,m.hangers.tyRenBars??'Chưa đủ dữ liệu','Cây',m.hangers.tyRenBars===null?'':(m.hangers.tyRenBars*m.hangers.stock).toFixed(3));
-    add('Nở đạn','Mua','',m.hangers.details.noDan,'Cái');add('Móc treo','Mua','',m.hangers.details.mocTreoXuong,'Cái');add('Ecu/long đen','Mua','',m.hangers.details.ecuLongDen,'Bộ');
-    add('V-góc','Mét lắp','',m.trims.totalLen,'m',m.trims.totalLen);add('V-góc','Cây mua',3000,m.trims.bars,'Cây',(m.trims.bars*3).toFixed(3));
-    add('Shadow','Mét lắp','',m.shadowTrims.totalLen,'m',m.shadowTrims.totalLen);add('Shadow','Cây mua',3000,m.shadowTrims.bars,'Cây',(m.shadowTrims.bars*3).toFixed(3));
+    if(!m.productRules&&m.mode!=='NORM')add('Nối xương','Mua','',m.carriers.couplers,'Cái');
+    const rodMode=m.hangers.draft?'SƠ BỘ':m.mode;
+    add('Ty treo','Điểm lắp',m.hangers.installedLength===null?'Chưa đủ cao độ':Math.round(m.hangers.installedLength*1000),m.hangers.total,'Ty',m.hangers.details.tyRenMeters??'Chưa đủ dữ liệu',rodMode);
+    add('Ty ren','Cây mua',m.hangers.stock*1000,m.hangers.tyRenBars??'Chưa đủ dữ liệu','Cây',m.hangers.tyRenBars===null?'':(m.hangers.tyRenBars*m.hangers.stock).toFixed(3),rodMode);
+    if(!m.productRules){add('Nở đạn','Mua','',m.hangers.details.noDan,'Cái');add('Móc treo','Mua','',m.hangers.details.mocTreoXuong,'Cái');add('Ecu/long đen','Mua','',m.hangers.details.ecuLongDen,'Bộ');}
+    else {const bases={hanger:m.hangers.total,carrierJoint:this.state.carrierJoints?.length||0,panelJoint:m.accessories.netSplicer,carrierMeter:Number(m.carriers.totalLen),panelMeter:Number(m.panels.totalLen),ceilingArea:m.ceilingArea,fasciaMeter:Number(m.fascia.totalLen)};bases.carrierJoint=m.carriers.netCouplers;for(const rule of m.productRules.accessories)if(m.mode==='NORM'&&['carrierJoint','panelJoint'].includes(rule.basis))add(rule.name+' ['+rule.sku+']','Cần bố trí','','Chưa có dữ liệu',rule.unit);else add(rule.name+' ['+rule.sku+']','Mua','',Math.ceil(bases[rule.basis]*rule.factor*(1+(m.reservePct||0)/100)),rule.unit);}
+    if(m.mode!=='NORM'){lengths('V-góc',m.trims.segments,'Đoạn');lengths('Shadow',m.shadowTrims.segments,'Đoạn');}
+    add('V-góc','Mét lắp','',m.trims.totalLen,'m',m.trims.totalLen);add('V-góc','Cây mua',(m.trims.stock||3)*1000,m.trims.bars,'Cây',(m.trims.bars*(m.trims.stock||3)).toFixed(3));
+    add('Shadow','Mét lắp','',m.shadowTrims.totalLen,'m',m.shadowTrims.totalLen);add('Shadow','Cây mua',(m.shadowTrims.stock||3)*1000,m.shadowTrims.bars,'Cây',(m.shadowTrims.bars*(m.shadowTrims.stock||3)).toFixed(3));
+    if(m.fascia.bars)add('Mặt dựng','Cây mua',m.fascia.stock*1000,m.fascia.bars,'Cây',(m.fascia.stock*m.fascia.bars).toFixed(3));
     m.fascia.segments.forEach(l=>add('Mặt dựng','Đoạn lắp',Math.round(l*1000),1,'Thanh',l.toFixed(3)));
-    add('Nối tấm','Mua','',m.accessories.splicer,'Cái');
+    if(!m.productRules&&m.mode!=='NORM')add('Nối tấm','Mua','',m.accessories.splicer,'Cái');
     m.warnings.forEach(w=>add('CẢNH BÁO: '+w,'Cần kiểm tra','','',''));
     return rows;
   }
@@ -1388,28 +1452,30 @@ export default class Engine {
   }
 
   showProjectBOQ() {
-    const rows=this.projectRows();document.getElementById('boqContent').innerHTML='<p>Chi tiết dự án — lượng mua tính riêng từng phòng, không gộp cắt giữa phòng.</p><table class="qs-table">'+rows.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';document.getElementById('boqModal').classList.remove('hidden');
+    const {plan,order,install}=this.reportRows(true);document.getElementById('boqContent').innerHTML='<p>Phiếu đặt hàng đã gộp cắt chung cả dự án.</p>'+plan.warnings.map(w=>'<p class="text-red">'+escapeHTML(w)+'</p>').join('')+'<table class="qs-table">'+order.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>'+'<h3>Bảng kê lắp đặt</h3>'+'<table class="qs-table">'+install.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+escapeHTML(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table>';document.getElementById('boqModal').classList.remove('hidden');
   }
 
   projectRows() {
     let rows=[];
-    for(const z of this.state.projectZones){const m=z.stats?.accessories;if(m?.schemaVersion===1){const r=this.boqRows(m,z.name);rows.push(...(rows.length?r.slice(1):r));}else rows.push([z.name,'Kết quả phiên bản cũ: mở và tính lại trước khi xuất']);}
+    for(const z of this.state.projectZones){const m=z.stats?.accessories;if(m?.schemaVersion===1&&currentResult(z)){const r=this.boqRows(m,z.name);rows.push(...(rows.length?r.slice(1):r));}else rows.push([z.name,'Kết quả phiên bản cũ: mở và tính lại trước khi xuất']);}
     return rows.length?rows:[['Chưa có phòng đã lưu']];
   }
 
-  exportCSV() {
-    if(!this.state.strips.length)return this.showFeedback('Chưa có kết quả','error');
-    this.calculate();const m=this.calculateBOQData();this.downloadFile('QS_'+m.mode+'.csv',csvText(this.boqRows(m,document.getElementById('projectName')?.value||'Phòng hiện tại')),'text/csv;charset=utf-8');
+  // Order first, then what is installed where. Per-room purchase rows are left out: the order already pools them.
+  reportRows(project=false) {
+    const name=document.getElementById('projectName')?.value||'Phòng hiện tại',install=project?this.projectRows():this.boqRows(this.calculateBOQData(),name),plan=this.currentOrder(project);
+    return {plan,order:orderRows(plan),install:install.filter((r,i)=>!i||!['Mua','Cây mua'].includes(r[2]))};
   }
-
-  exportProjectCSV() {
-    if(!this.state.projectZones.length)return this.showFeedback('Chưa có phòng đã lưu','error');
-    this.downloadFile('QS_DuAn.csv',csvText(this.projectRows()),'text/csv;charset=utf-8');
+  exportCSV(project=false) {
+    if(project?!this.state.projectZones.length:!this.state.strips.length)return this.showFeedback(project?'Chưa có phòng đã lưu':'Chưa có kết quả','error');
+    if(!project)this.calculate();const {plan,order,install}=this.reportRows(project),mode=document.getElementById('cfg_calcMode')?.value||'EXACT';
+    this.downloadFile(project?'QS_DuAn.csv':'QS_'+mode+'.csv',csvText([['PHIẾU ĐẶT HÀNG'],...order,[],...plan.warnings.map(w=>['KIỂM TRA: '+w]),[],['BẢNG KÊ LẮP ĐẶT'],...install]),'text/csv;charset=utf-8');
   }
+  exportProjectCSV() {this.exportCSV(true);}
 
   captureState() {
     const inputs={};document.querySelectorAll('input[id],select[id]').forEach(el=>{if(/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(el.id))inputs[el.id]=el.value;});
-    return {schemaVersion:2,ts:Date.now(),inputMode:this.state.inputMode,inputs,points:structuredClone(this.state.points),openings:structuredClone(this.state.openings||[]),zoneId:this.state.activeZoneId||null,zoneName:document.getElementById('projectName')?.value||'',edgeTypes:this.state.edges.map(e=>e.type),presetName:this.currentPreset?.name||'Tùy chỉnh',presetColor:this.currentPreset?.color||'#E3F2FD',manualJointsMap:structuredClone(this.state.manualJointsMap||{}),jointConfig:structuredClone(this.state.jointConfig)};
+    return {schemaVersion:2,ts:Date.now(),inputMode:this.state.inputMode,inputs,points:structuredClone(this.state.points),openings:structuredClone(this.state.openings||[]),zoneId:this.state.activeZoneId||null,zoneName:document.getElementById('projectName')?.value||'',edgeTypes:this.state.edges.map(e=>e.type),presetId:this.currentPreset?.id||null,presetName:this.currentPreset?.name||'Tùy chỉnh',presetColor:this.currentPreset?.color||'#E3F2FD',productRules:structuredClone(this.currentPreset?.rules||null),manualJointsMap:structuredClone(this.state.manualJointsMap||{}),jointConfig:structuredClone(this.state.jointConfig)};
   }
 
   restoreState(data) {
@@ -1418,9 +1484,14 @@ export default class Engine {
     this.state.cadData=data.cad||null;
     this.state.inputMode=data.inputMode||'FREE';
     for(const [k,v] of Object.entries(data.inputs||{})){const el=document.getElementById(k);if(el&&/^(cfg_|dim_|shp_|l_orient$|u_orient$)/.test(k))el.value=v;}
+    if(beforeCutToLength(data.inputs)){
+      const put=(id,v)=>{const x=document.getElementById(id);if(x)x.value=v;},i=data.inputs;put('cfg_supply',data.productRules?.panelSupply?'RULES':'EXACT');put('cfg_supplyMin','1');put('cfg_supplyMax','7');
+      if(untouched({name:data.presetName,pW:Number(i.cfg_pW),gW:Number(i.cfg_gW),maxL:Number(i.cfg_maxL),rules:data.productRules}))put('cfg_maxL','7');
+    }
     this.state.jointConfig=structuredClone(data.jointConfig||{pattern:data.inputs?.cfg_joint_pattern||'DEFAULT',patternShift:Number(data.inputs?.cfg_joint_shift||50)/100});
     this.state.manualJointsMap=structuredClone(data.manualJointsMap||{});
-    this.currentPreset={name:data.presetName||'Tùy chỉnh',color:data.presetColor||'#E3F2FD'};
+    this.currentPreset={id:data.presetId||null,name:data.presetName||'Tùy chỉnh',color:data.presetColor||'#E3F2FD',rules:data.productRules||null};
+    const presetSelect=document.getElementById('cfg_preset');if(presetSelect&&Array.isArray(this.userPresets)){const selected=productIndex(this.userPresets,this.currentPreset);presetSelect.value=selected<0?'':String(selected);}
     // Preserve saved geometry, rather than regenerate U/L with missing legacy controls.
     this.state.openings=structuredClone(data.openings||[]);this.state.activeZoneId=data.zoneId||null;
     const name=document.getElementById('projectName');if(name)name.value=data.zoneName||this.state.projectZones.find(z=>z.id===data.zoneId)?.name||name.value;
@@ -1540,6 +1611,7 @@ export default class Engine {
       stats, // [THỐNG KÊ] Tóm tắt chiếu dài, số lượng, v.v
     };
 
+    metrics.calculationVersion=CALCULATION_VERSION;metrics.calculationKey=calculationKey(savedState);
     return record;
   }
 
@@ -1850,7 +1922,7 @@ export default class Engine {
 
     // 2. Restore Presets
     if (Array.isArray(data.presets)) {
-      this.userPresets = data.presets;
+      this.userPresets = beforeCutToLength(data.currentWork?.inputs) ? raiseBuiltin(data.presets) : data.presets;
       // Update User Presets in LocalStorage explicitly to sync legacy logic
       saveToStorage("USER_PRESETS", this.userPresets);
       this.updatePresetDropdown();
@@ -1970,8 +2042,7 @@ export default class Engine {
 
         // Load presets if available
         if (Array.isArray(data.presets)) {
-          this.userPresets = data.presets;
-          this.userPresets = data.presets;
+          this.userPresets = beforeCutToLength(data.currentWork?.inputs) ? raiseBuiltin(data.presets) : data.presets;
           saveToStorage("USER_PRESETS", this.userPresets);
           this.updatePresetDropdown();
         }
@@ -2319,24 +2390,33 @@ export default class Engine {
     if(file.size>2000000){this.showFeedback('File mẫu quá lớn','error');return;}
     const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.kind!=='QS_PROFILE'||p.version!==1)throw Error('Sai định dạng mẫu');
       validateProject({version:'18.0',projectZones:[],presets:p.presets,currentWork:{points:[],inputs:p.inputs}});
-      const snapshot=this.captureState();snapshot.inputs={...snapshot.inputs,...p.inputs};snapshot.jointConfig={pattern:p.inputs.cfg_joint_pattern||'DEFAULT',patternShift:Number(p.inputs.cfg_joint_shift||50)/100};this.userPresets=p.presets;this.updatePresetDropdown();this.restoreState(snapshot);saveToStorage('USER_PRESETS',this.userPresets);this.saveState();this.showFeedback('Đã tải thiết lập','success');
+      const snapshot=this.captureState();snapshot.inputs={...snapshot.inputs,...p.inputs};snapshot.jointConfig={pattern:p.inputs.cfg_joint_pattern||'EQUAL',patternShift:Number(p.inputs.cfg_joint_shift||50)/100};this.userPresets=p.presets;this.updatePresetDropdown();this.restoreState(snapshot);saveToStorage('USER_PRESETS',this.userPresets);this.saveState();this.showFeedback('Đã tải thiết lập','success');
     }catch(e){this.showFeedback(e.message,'error');}finally{event.target.value='';}};reader.readAsText(file);
   }
 
   cutRows(metrics,zone) {
-    const rows=[['Khu vực','Vật tư','Cây số','Stock (mm)','Các đoạn (mm)','Kerf (mm)','Dư (mm)']];
-    for(const [name,plan] of [['Xương',metrics.carriers.plan],['Ty ren',metrics.hangers.plan]])if(plan)plan.bars.forEach((b,i)=>rows.push([zone,name,i+1,plan.stock*1000,b.cuts.map(l=>Math.round(l*1000)).join(' + '),Math.round(b.kerf*1000),Math.round(b.remaining*1000)]));
+    const rows=[['Khu vực','Vật tư','Cây số','Stock (mm)','Các đoạn (mm)','Kerf (mm)','Dư (mm)','Dư gia công (mm)']];
+    if(metrics.mode==='NORM')return rows;
+    metrics.panels.purchase?.stocks.forEach((b,i)=>rows.push([zone,'Tấm '+metrics.presetName,i+1,b.length,b.cuts.join(' + '),Math.max(0,b.cuts.length-1)*metrics.panels.purchase.config.kerf,b.remaining,b.allowance||0]));
+    for(const [name,plan] of [['Xương',metrics.carriers.plan],['Ty ren',metrics.hangers.plan],['V-góc',metrics.trims.plan],['Shadow',metrics.shadowTrims.plan],['Mặt dựng',metrics.fascia.plan]])if(plan)plan.bars.forEach((b,i)=>rows.push([zone,name,i+1,plan.stock*1000,b.cuts.map(l=>Math.round(l*1000)).join(' + '),Math.round(b.kerf*1000),Math.round(b.remaining*1000)]));
     return rows;
   }
 
   exportWorkbook(project=false) {
-    let rows=[],cuts=[];
-    const add=(m,name)=>{const r=this.boqRows(m,name),c=this.cutRows(m,name);rows.push(...(rows.length?r.slice(1):r));cuts.push(...(cuts.length?c.slice(1):c));};
-    if(project){for(const z of this.state.projectZones){if(z.stats?.accessories?.schemaVersion!==1)return this.showFeedback('Có phòng phiên bản cũ: mở và tính lại trước','error');add(z.stats.accessories,z.name);}}
+    let rows=[];
+    const add=(m,name)=>{const r=this.boqRows(m,name);rows.push(...(rows.length?r.slice(1):r));};
+    if(project){for(const z of this.state.projectZones){if(z.stats?.accessories?.schemaVersion!==1||!currentResult(z))return this.showFeedback('Có phòng phiên bản cũ: mở và tính lại trước','error');add(z.stats.accessories,z.name);}}
     else {this.calculate();add(this.calculateBOQData(),document.getElementById('projectName')?.value||'Phòng hiện tại');}
     if(!rows.length)return this.showFeedback('Chưa có kết quả','error');
-    const summary=this.purchaseSummary(rows);
-    this.downloadFile(project?'QS_DuAn.xlsx':'QS_Phong.xlsx',xlsxBytes([{name:'Chi tiet vung',rows},{name:'Tong hop mua',rows:summary},{name:'Cat cay net',rows:cuts},{name:'Ghi chu',rows:[['Nội dung'],['Cắt cây net chưa gồm cây dự phòng. Bảng mua đã áp hao hụt dự phòng.'],['Phạm vi tái dùng dư: trong từng phòng; chưa gộp cắt giữa phòng.'],['Phiên bản 18 — dữ liệu preset cần đối chiếu catalogue trước đặt hàng.']]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const plan=this.currentOrder(project),names=project?this.state.projectZones.map(z=>z.name):[document.getElementById('projectName')?.value||'Phòng hiện tại'];
+    this.downloadFile(project?'QS_DuAn.xlsx':'QS_Phong.xlsx',xlsxBytes([{name:'Phieu dat hang',rows:orderRows(plan)},{name:'Cat cay',rows:orderCutRows(plan)},{name:'Bang ke lap dat',rows:rows.filter((r,i)=>!i||!['Mua','Cây mua'].includes(r[2]))},{name:'Ghi chu',rows:[['Nội dung'],['Phạm vi: '+names.join(', ')],['Số lượng đặt đã gộp cắt chung '+(project?'cả dự án':'trong vùng')+'. Dự phòng tính một lần trên tổng chiều dài, mua bằng cây dài nhất.'],['Bảng cắt cây chưa gồm cây dự phòng. Ty ren không trừ mạch cắt.'],...plan.warnings.map(w=>['KIỂM TRA: '+w]),['Phiên bản '+CALCULATION_VERSION]]}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  }
+
+  // Order for the open room or the whole project, always from freshly calculated results.
+  currentOrder(project=false) {
+    if(!project)return orderPlan([{name:document.getElementById('projectName')?.value||'Vùng đang xem',metrics:this.calculateBOQData()}]);
+    const stale=this.state.projectZones.filter(z=>z.stats?.accessories?.schemaVersion!==1||!currentResult(z));const plan=orderPlan(this.state.projectZones.filter(z=>!stale.includes(z)).map(z=>({name:z.name,metrics:z.stats.accessories})));
+    for(const z of stale)plan.warnings.unshift(`${z.name}: kết quả cũ, mở và tính lại; phiếu CHƯA gồm vùng này`);return plan;
   }
 
   purchaseSummary(rows) {

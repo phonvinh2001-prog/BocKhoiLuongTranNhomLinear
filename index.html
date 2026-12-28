@@ -6,11 +6,12 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ALU-MASTER · Không gian QS v18.5</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ALU-MASTER · Không gian QS v22.0</title>
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/workspace.css" />
     <link rel="stylesheet" href="css/cad.css" />
+    <link rel="stylesheet" href="css/mobile.css" />
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
   </head>
@@ -264,9 +265,9 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
             <button
               class="btn-icon-only"
               onclick="app.openPresetModal()"
-              title="Tạo mẫu mới"
+              title="Quản lý và sửa mẫu" aria-label="Sửa mẫu đang chọn"
             >
-              <i data-lucide="plus" class="icon-xs"></i>
+              Sửa
             </button>
           </div>
           <div class="row">
@@ -279,12 +280,17 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           </div>
           <div class="row">
             <label>Chiều dài Nhôm</label>
-            <input type="number" id="cfg_maxL" value="6.0" placeholder="m" />
+            <input type="number" id="cfg_maxL" value="7.0" placeholder="m" />
           </div>
           <div class="row">
-            <label>Giới hạn VC (m)</label>
+            <label>Xe chở dài tối đa (m)</label>
             <input type="number" id="cfg_maxTrans" value="12.0" step="0.5" />
           </div>
+          <div class="row"><label for="cfg_finish">Màu / hoàn thiện</label><input type="text" id="cfg_finish" value="" placeholder="VD: vân gỗ" maxlength="60"></div>
+          <div class="row"><label for="cfg_supply">Cách đặt thanh nhôm</label><select id="cfg_supply"><option value="EXACT" selected>Đúng dài lắp</option><option value="MERGE">Gộp phôi dài</option><option value="FIXED">Cây cố định</option><option value="RULES">Theo bộ mã</option></select></div>
+          <div class="row"><label for="cfg_supplyMin">Phôi ngắn nhất (m)</label><input type="number" id="cfg_supplyMin" value="1"></div>
+          <div class="row"><label for="cfg_supplyMax">Phôi dài nhất (m)</label><input type="number" id="cfg_supplyMax" value="7"></div>
+          <div class="row"><label for="cfg_supplyFixed">Cây cố định (m)</label><input type="number" id="cfg_supplyFixed" value="6"></div>
           <div class="row">
             <label>Min Cắt (Vụn)</label>
             <input type="number" id="cfg_minCut" value="200" class="text-red" />
@@ -302,27 +308,12 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
         <div class="group">
           <div class="group-title">3. Viền & Kết cấu</div>
           <div class="row">
-            <label>Khe hở Tường</label>
-            <input type="number" id="cfg_wGap" value="0" placeholder="mm" />
-          </div>
-          <div class="row">
             <label>Bước Xương</label>
             <input type="number" id="cfg_cX" value="1.0" placeholder="m" />
           </div>
           <div class="row">
             <label>Bước Ty</label>
             <input type="number" id="cfg_tY" value="1.0" placeholder="m" />
-          </div>
-          <div class="row">
-            <label>Ty lắp trực tiếp (m)</label>
-            <input
-              type="number"
-              id="cfg_hangerL"
-              value="1.0"
-              step="0.1"
-              placeholder="m"
-              title="Chiều dài trung bình của ty treo"
-            />
           </div>
           <div class="row">
             <label>Dài cây Xương</label>
@@ -355,13 +346,25 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
 
         <div class="group">
           <div class="group-title">Cao độ và cây ty ren</div>
-          <div class="row"><label for="cfg_rodMode">Cách tính ty</label><select id="cfg_rodMode"><option value="ELEVATION" selected>Từ cao độ cùng mốc</option><option value="DIRECT">Nhập chiều dài lắp (m)</option></select></div>
+          <div class="row"><label for="cfg_rodMode">Cách tính ty</label><select id="cfg_rodMode"><option value="DIRECT" selected>Nhập chiều dài</option><option value="ELEVATION">Theo cao độ</option></select></div>
+          <div class="row">
+            <label>Ty lắp trực tiếp (m)</label>
+            <input
+              type="number"
+              id="cfg_hangerL"
+              value="1.0"
+              step="0.1"
+              placeholder="m"
+              title="Chiều dài trung bình của ty treo"
+            />
+          </div>
+          <div class="row"><label for="cfg_rodStatus">Trạng thái dài ty</label><select id="cfg_rodStatus"><option value="DRAFT" selected>Sơ bộ</option><option value="CONFIRMED">Đã xác nhận</option></select></div>
           <div class="row"><label for="cfg_anchorZ">Cao độ neo (mm)</label><input id="cfg_anchorZ" type="number" placeholder="Ví dụ 3900"></div>
           <div class="row"><label for="cfg_ceilingZ">Cao độ trần (mm)</label><input id="cfg_ceilingZ" type="number" placeholder="Ví dụ 3000"></div>
           <div class="row"><label for="cfg_rodAdjust">Bù cấu tạo ty (mm)</label><input id="cfg_rodAdjust" type="number" value="0"></div>
           <div class="row"><label for="cfg_rodStock">Cây ty ren mua (m)</label><input id="cfg_rodStock" type="number" value="3" min="0.5" step="0.1"></div>
           <p>Ty = cao độ neo − cao độ trần + bù cấu tạo. Mốc phải thống nhất. Thiếu số liệu sẽ chưa có lượng mua ty.</p>
-          <p>Xương/ty: đầu 150 mm; hở cuối trên 300 mm mới bù về 150 mm. Ty tăng cường tại nối xương.</p>
+          <p>Xương/ty: đầu tuyến 100 mm; hở cuối trên 300 mm thì thêm 1 cây cách đầu 100 mm. Ty gần nhất được dời về mối nối xương. Thiếu cao độ thì ty dùng số tạm 1000 mm. Mạch cưa 3 mm, hao hụt 3%.</p>
         </div>
         <!-- GROUP 3+: JOINT PATTERNS -->
         <div class="group">
@@ -369,7 +372,8 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
           <div class="row">
             <label>Kiểu nối</label>
             <select id="cfg_joint_pattern" onchange="app.updateJointConfig()">
-              <option value="DEFAULT">Mặc định (Dồn cuối)</option>
+              <option value="EQUAL" selected>Chia đều (mặc định)</option>
+              <option value="DEFAULT">Dồn cuối</option>
               <option value="BALANCED">Chia cân đối (Balanced)</option>
 
               <option value="BRICK">So le (Brick)</option>
@@ -642,9 +646,9 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
         </div>
         <div class="modal-body">
           <div class="form-section">
-            <h4><i data-lucide="plus" class="icon-xs"></i> Tạo Mẫu Mới</h4>
+            <h4 id="preset_edit_title">Thông tin mẫu</h4><button type="button" class="btn btn-secondary" onclick="app.startNewPreset()">+ Tạo mẫu mới</button>
             <div class="row sm-gap">
-              <label>Tên Mẫu</label
+              <label for="newPresetName">Tên Mẫu</label
               ><input
                 type="text"
                 id="newPresetName"
@@ -653,15 +657,15 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
               />
             </div>
             <div class="row sm-gap">
-              <label>Bản rộng (mm)</label
+              <label for="newPresetPW">Bản rộng (mm)</label
               ><input type="number" id="newPresetPW" placeholder="100" />
             </div>
             <div class="row sm-gap">
-              <label>Khe hở (mm)</label
+              <label for="newPresetGW">Khe hở (mm)</label
               ><input type="number" id="newPresetGW" placeholder="15" />
             </div>
             <div class="row sm-gap">
-              <label>Max dài (m)</label
+              <label for="newPresetMaxL">Max dài (m)</label
               ><input
                 type="number"
                 id="newPresetMaxL"
@@ -670,15 +674,15 @@ Hệ thống hỗ trợ BÓC TÁCH TRẦN NHÔM LINEAR & TẤM MẶT DỰNG (FAS
               />
             </div>
             <div class="row sm-gap">
-              <label>Màu sắc</label
+              <label for="newPresetColor">Màu sắc</label
               ><input type="color" id="newPresetColor" value="#E3F2FD" />
             </div>
             <button
               class="btn btn-primary mt-2 width-100"
-              onclick="app.saveNewPreset()"
+              id="preset_save_button" onclick="app.saveNewPreset()"
             >
               <i data-lucide="save" class="icon-xs"></i> Lưu Mẫu
-            </button>
+            </button><p id="preset_edit_status" role="status"></p>
           </div>
           <div class="list-section">
             <h4><i data-lucide="list" class="icon-xs"></i> Danh sách</h4>
